@@ -12,6 +12,35 @@ import tourClip from '../assets/whats-new/0.0.9.webm'
  */
 export const RELEASES: Release[] = [
   {
+    version: '0.0.11',
+    title: 'A vault for the credentials your agents use',
+    summary:
+      'Agents can now sign in to a target without ever being given the password. You type it once into the app, and it is added to their requests for that host only.',
+    sections: [
+      {
+        title: 'New',
+        items: [
+          'Credential vault: when an agent meets a login it cannot pass, a request opens for you to fill in. The agent gets a name back, never the value.',
+          'The request asks only for what the agent cannot know: a username and password, an API key, a token, or a one-time code with a box per digit.',
+          'Works from the agent terminal: tools like curl and ffuf are authenticated for the bound host through a local proxy, and the value is removed from what the agent reads back.',
+          'Works in the built-in browser: HTTP auth prompts are answered for you, and agents fill login forms and one-time codes without seeing them.',
+          'Settings has a Credentials page to add, replace and delete them. Values are encrypted and cannot be shown again after saving.',
+          'Tabs in the built-in browser: a link that opens a new window becomes a tab in the same pane, and the page you were on stays as it was.',
+          'Agents can list, switch, open and close the tabs of their browser.',
+          'Import a workflow from the clipboard.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          'A link that opened a new window used to load over the page you were on.',
+          'An agent started from a pasted prompt no longer shows paste markup in its tab title.',
+          'The dialog an agent raises in the browser has a plain title, with the agent named below it.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.0.10',
     title: 'A new look: pitch black with floating glass',
     summary:
