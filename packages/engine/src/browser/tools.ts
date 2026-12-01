@@ -36,6 +36,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_emulate',
   'browser_ask_operator',
   'browser_fill_credential',
+  'browser_tabs',
 ] as const
 
 export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number]
@@ -150,6 +151,11 @@ const ARGS = {
       .default(DEFAULT_ASK_TIMEOUT_SEC)
       .transform((sec) => Math.min(sec, MAX_ASK_TIMEOUT_SEC)),
   }),
+  browser_tabs: z.object({
+    action: z.enum(['list', 'select', 'new', 'close']).default('list'),
+    index: z.number().int().positive().optional(),
+    url: z.string().optional(),
+  }),
   browser_fill_credential: z.object({
     name: z.string().min(1),
     passwordRef: z.string().min(1).optional(),
@@ -162,6 +168,8 @@ const ARGS = {
 /** The tools that forward to the browser; browser_ask_operator is engine only. */
 const ACTION: Record<Exclude<BrowserToolName, 'browser_ask_operator'>, BrowserAction> = {
   browser_fill_credential: 'fill_credential',
+  // Refined per call: list, select, new and close are separate actions on the host.
+  browser_tabs: 'tabs',
   browser_open: 'ensure',
   browser_navigate: 'navigate',
   browser_snapshot: 'snapshot',
@@ -310,10 +318,18 @@ export class BrowserTools {
     // The driver applies credentials itself, so it must hold the current set before it acts.
     await this.credentials?.sync(item.id).catch((e: unknown) => engineLog.debug('vault', 'Browser credentials not synced', errorFields(e)))
 
+    let action: BrowserAction = ACTION[name]
+    if (name === 'browser_tabs') {
+      const needsIndex = parsed.action === 'select' || parsed.action === 'close'
+      if (needsIndex && parsed.index === undefined) throw new Error(`Pass index, the number of the tab to ${String(parsed.action)}, from the tab list.`)
+      action = parsed.action === 'select' ? 'select_tab' : parsed.action === 'close' ? 'close_tab' : parsed.action === 'new' ? 'new_tab' : 'tabs'
+      parsed = { ...(parsed.index === undefined ? {} : { index: parsed.index }), ...(parsed.url === undefined ? {} : { url: parsed.url }) }
+    }
+
     registry.activity(item.id, true)
     let raw: unknown
     try {
-      raw = await hub.call(item.id, ACTION[name], parsed)
+      raw = await hub.call(item.id, action, parsed)
       // A one-time code is spent once typed, so it cannot be filled anywhere a second time.
       if (spentCode !== undefined) this.deps.vault?.remove(spentCode.id)
     } finally {
@@ -327,7 +343,12 @@ export class BrowserTools {
       registry.update(item.id, { ...(url === undefined ? {} : { url }), ...(title === undefined ? {} : { title }) })
     }
 
+    // An action that opened a tab says so, whatever it is: calls from here on act on the tab in front.
+    const openedTab = result.openedTab === undefined ? {} : { openedTab: result.openedTab }
+
     switch (name) {
+      case 'browser_tabs':
+        return { tabs: result.tabs ?? [], url: url ?? '', title: title ?? '', ...this.withScope(url) }
       case 'browser_open':
         return { browserId: item.id, url: url ?? '', title: title ?? '', ...this.withScope(url) }
       case 'browser_navigate':
@@ -338,9 +359,9 @@ export class BrowserTools {
       case 'browser_type':
       case 'browser_press':
       case 'browser_select':
-        return { url: url ?? '', title: title ?? '' }
+        return { url: url ?? '', title: title ?? '', ...openedTab }
       case 'browser_eval':
-        return { value: result.value }
+        return { value: result.value, ...openedTab }
       case 'browser_fill_credential':
         return { filled: result.filled === true, url: url ?? '', title: title ?? '' }
       case 'browser_wait':

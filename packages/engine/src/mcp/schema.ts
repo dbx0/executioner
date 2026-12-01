@@ -214,6 +214,19 @@ const BROWSER_SCHEMAS: ToolSchema[] = [
     },
   },
   {
+    name: 'browser_tabs',
+    description:
+      'Work with the tabs of your browser. A browser can hold several tabs, and every other browser tool acts on the one in front. action "list" (the default) returns {tabs: [{index, url, title, active}]}. "select" brings the tab at index to the front, so your next snapshot, click or eval is on that page. "new" opens a tab in front, at url if given. "close" closes the tab at index (not the only tab). A link that asks for a new window, such as target="_blank", opens as a new tab in front: the click, press or eval that caused it returns openedTab {index, active, tabs}, and from then on you are on that tab, so take a new snapshot. Go back to the page you came from with select. Refs from a snapshot belong to the tab they were taken on.' + shared,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'select', 'new', 'close'] },
+        index: { type: 'number', description: 'The tab number from the list, starting at 1.' },
+        url: str,
+      },
+    },
+  },
+  {
     name: 'browser_fill_credential',
     description:
       'Type a vault credential into a form in the shared browser, without ever seeing it. For a login: take a browser_snapshot of the login page, then pass name (from list_credentials or request_credential), passwordRef (the ref of the password input) and usernameRef (the ref of the username or email input; omit it if you already typed the username). For a one-time code you asked for with request_credential kind "code": pass name and fieldRef (the ref of the code input); the code is spent by the call. The app types the values itself and, unless submit is false, presses Enter to submit. You get back {filled, url, title}, never the values. It is refused when the page is not on the host the credential is bound to, when the password field sits in a frame of another site, or when you have already run browser_eval on this page (navigate to the login page again and fill first). Until the form is submitted or the page navigates, browser_eval and browser_screenshot are refused. HTTP basic auth prompts and header credentials need no call at all: the browser answers them from the vault on its own.' + shared,

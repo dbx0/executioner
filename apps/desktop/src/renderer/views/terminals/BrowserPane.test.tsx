@@ -187,6 +187,45 @@ describe('BrowserPane', () => {
     expect(answer).not.toHaveBeenCalled()
   })
 
+  describe('tabs', () => {
+    const two = [
+      { id: 'b1', url: 'https://a.test/', title: 'A', loading: false, active: false },
+      { id: 'b1.1', url: 'https://a.test/docs', title: '', loading: false, active: true },
+    ]
+
+    it('shows no strip for a single tab, only a way to open another', () => {
+      render(<BrowserPane root="/r" browser={browser} active visible />)
+      emit({ tabs: [{ id: 'b1', url: 'https://a.test/', title: 'A', loading: false, active: true }] })
+      expect(screen.queryByRole('tablist')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'New tab' }))
+      expect(api.operator).toHaveBeenLastCalledWith({ root: '/r', id: 'b1', op: 'newTab' })
+    })
+
+    it('lists the tabs once there is a second one, naming an untitled tab by its host', () => {
+      render(<BrowserPane root="/r" browser={browser} active visible />)
+      emit({ tabs: two })
+      const tabs = screen.getAllByRole('tab')
+      expect(tabs.map((t) => t.textContent)).toEqual(['A', 'a.test'])
+      expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true'])
+    })
+
+    it('selects and closes a tab through main, which owns the pages', () => {
+      render(<BrowserPane root="/r" browser={browser} active visible />)
+      emit({ tabs: two })
+      fireEvent.click(screen.getAllByRole('tab')[0]!)
+      expect(api.operator).toHaveBeenLastCalledWith({ root: '/r', id: 'b1', op: { selectTab: 'b1' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Close a.test' }))
+      expect(api.operator).toHaveBeenLastCalledWith({ root: '/r', id: 'b1', op: { closeTab: 'b1.1' } })
+    })
+
+    it('places the page again when the strip appears, since it takes room above the page', () => {
+      render(<BrowserPane root="/r" browser={browser} active visible />)
+      api.place.mockClear()
+      emit({ tabs: two })
+      expect(api.place).toHaveBeenCalled()
+    })
+  })
+
   it('shows the live title and a loading bar', () => {
     render(<BrowserPane root="/r" browser={browser} active visible />)
     emit({ title: 'Fresh', loading: true })

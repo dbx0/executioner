@@ -218,6 +218,8 @@ export const TOOL_ACCESS = {
   browser_ask_operator: 'dangerous',
   // Types a vault credential into the page the agent is driving.
   browser_fill_credential: 'dangerous',
+  // Opens, switches and closes tabs of the browser the agent drives.
+  browser_tabs: 'dangerous',
   // Raises a pop-up asking the operator to type a secret, so only an agent they are watching may.
   request_credential: 'dangerous',
 } as const satisfies Record<string, ToolAccess>
@@ -597,6 +599,7 @@ export class ProjectToolset {
       case 'browser_emulate':
       case 'browser_ask_operator':
       case 'browser_fill_credential':
+      case 'browser_tabs':
         return this.browser(name, args, caller)
 
       default:

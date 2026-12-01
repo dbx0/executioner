@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createIpcHandlers, validBrowserTarget } from './ipc.js'
+import { createIpcHandlers, validBrowserOp, validBrowserTarget } from './ipc.js'
 
 const connection = { port: 5000, token: 't'.repeat(40), projectRoot: '/tmp/acme' }
 
@@ -235,5 +235,19 @@ describe('browser request validation', () => {
     expect(validBrowserTarget(served, { root: '/tmp/a' })).toBe(false)
     expect(validBrowserTarget(served, null)).toBe(false)
     expect(validBrowserTarget(served, 'x')).toBe(false)
+  })
+})
+
+describe('validBrowserOp', () => {
+  it('accepts the address bar and tab strip actions', () => {
+    for (const op of ['back', 'forward', 'reload', 'stop', 'newTab', { navigate: 'https://a.test/' }, { selectTab: 'b1.1' }, { closeTab: 'b1.1' }]) {
+      expect(validBrowserOp(op)).toBe(true)
+    }
+  })
+
+  it('refuses anything else the renderer could send', () => {
+    for (const op of ['close', '', null, 7, {}, { navigate: 1 }, { selectTab: null }, { navigate: 'https://a.test/', closeTab: 'b1' }, { other: 'x' }]) {
+      expect(validBrowserOp(op)).toBe(false)
+    }
   })
 })

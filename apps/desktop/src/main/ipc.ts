@@ -118,11 +118,24 @@ export function validBounds(b: unknown): b is { x: number; y: number; width: num
 }
 
 /** An address-bar operation: a fixed verb, or a navigation to a string URL. */
-export function validBrowserOp(op: unknown): op is 'back' | 'forward' | 'reload' | 'stop' | { navigate: string } {
-  if (op === 'back' || op === 'forward' || op === 'reload' || op === 'stop') return true
-  return (
-    typeof op === 'object' && op !== null && typeof (op as { navigate?: unknown }).navigate === 'string'
-  )
+export type BrowserOp =
+  | 'back'
+  | 'forward'
+  | 'reload'
+  | 'stop'
+  | 'newTab'
+  | { navigate: string }
+  | { selectTab: string }
+  | { closeTab: string }
+
+/** An address bar or tab strip action: one of the named ones, or exactly one of navigate, selectTab or closeTab. */
+export function validBrowserOp(op: unknown): op is BrowserOp {
+  if (op === 'back' || op === 'forward' || op === 'reload' || op === 'stop' || op === 'newTab') return true
+  if (typeof op !== 'object' || op === null) return false
+  const entries = Object.entries(op)
+  if (entries.length !== 1) return false
+  const [name, value] = entries[0] as [string, unknown]
+  return (name === 'navigate' || name === 'selectTab' || name === 'closeTab') && typeof value === 'string'
 }
 
 export function createIpcHandlers(deps: IpcHandlerDeps): IpcHandlers {

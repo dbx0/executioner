@@ -4,6 +4,7 @@ import { mainLogger } from '../logging/logger'
 import { CdpDriver, type Cdp, type Dyn, type OperatorDialog } from './cdp-driver'
 import { cleanUserAgent, type EmulationState } from './emulation'
 import type { Rule } from './rewrite'
+import { popupAction } from './popup'
 
 export interface Bounds {
   x: number
@@ -74,6 +75,8 @@ export class BrowserPage {
     rules?: { initial: Rule[]; changed: (rules: Rule[]) => void },
     /** Vault credentials a replaced page held. The engine sends changes; this only seeds a new driver. */
     credentials?: unknown[],
+    /** The page asked for a new window: open that address as another tab of this browser. */
+    openTab?: (url: string, background: boolean) => void,
   ) {
     this.view = new WebContentsView({
       webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -90,9 +93,10 @@ export class BrowserPage {
       throw err
     }
     wc.setBackgroundThrottling(false)
-    // Popups open in the same view instead of a second window.
-    wc.setWindowOpenHandler(({ url }) => {
-      void wc.loadURL(url).catch(() => undefined)
+    // Never a second native window: a link that asks for one opens as another tab of this browser.
+    wc.setWindowOpenHandler(({ url, disposition }) => {
+      const action = popupAction(url, disposition)
+      if (action.kind === 'tab') openTab?.(action.url, action.background)
       return { action: 'deny' }
     })
     const cdp: Cdp = {

@@ -23,6 +23,10 @@ export const BROWSER_ACTIONS = [
   'emulate',
   'credentials',
   'fill_credential',
+  'tabs',
+  'new_tab',
+  'select_tab',
+  'close_tab',
   'close',
 ] as const
 

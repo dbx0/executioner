@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, RotateCw, X } from 'lucide-react'
-import type { BrowserState } from '../../../main/browser/page.js'
+import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from 'lucide-react'
+import type { BrowserState, BrowserTabInfo } from '../../../main/browser/manager.js'
+import type { BrowserOp } from '../../../main/ipc.js'
 import { useApp } from '../../store.js'
 import type { BrowserTab } from '../../store/types.js'
 import { Button } from '../../components/ui/button.js'
@@ -104,6 +105,73 @@ function AskBanner({ id, who, message }: { id: string; who: string; message: str
   )
 }
 
+/** What a tab is called: its page title, else where it is, else that it is new. */
+function tabLabel(tab: BrowserTabInfo): string {
+  if (tab.title !== '') return tab.title
+  if (tab.url === '' || tab.url === 'about:blank') return 'New tab'
+  try {
+    return new URL(tab.url).host
+  } catch {
+    return tab.url
+  }
+}
+
+/**
+ * The tabs of one browser, above its address bar. It is drawn here, not by the page: the pages
+ * are native views that only ever fill the area below, and the one shown is the tab in front.
+ */
+function TabStrip({
+  tabs,
+  onSelect,
+  onClose,
+  onNew,
+}: {
+  tabs: BrowserTabInfo[]
+  onSelect: (id: string) => void
+  onClose: (id: string) => void
+  onNew: () => void
+}): JSX.Element {
+  return (
+    <div role="tablist" aria-label="Browser tabs" className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-glass-border px-2">
+      {tabs.map((tab) => {
+        const label = tabLabel(tab)
+        return (
+          <div
+            key={tab.id}
+            className={cn(
+              'group flex h-6 min-w-0 max-w-[180px] shrink items-center rounded-control text-[11px]',
+              tab.active ? 'bg-glass-active text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab.active}
+              title={label}
+              onClick={() => onSelect(tab.id)}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-control py-1 pl-2 pr-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {tab.loading && <Spinner size="xs" className="shrink-0" />}
+              <span className="truncate">{label}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Close ${label}`}
+              onClick={() => onClose(tab.id)}
+              className="mr-1 grid size-4 shrink-0 place-items-center rounded-full opacity-60 outline-none hover:bg-glass-strong hover:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <X className="size-3" strokeWidth={2} />
+            </button>
+          </div>
+        )
+      })}
+      <Button variant="ghost" size="icon-xs" className="size-6 shrink-0" aria-label="New tab" onClick={onNew}>
+        <Plus className="size-3.5" strokeWidth={1.75} />
+      </Button>
+    </div>
+  )
+}
+
 /**
  * One embedded browser: a renderer-side bar (back, forward, reload, address) over a page
  * area. The page itself is a native view owned by main; this pane only reports where its
@@ -128,6 +196,7 @@ export function BrowserPane({
     canGoBack: false,
     canGoForward: false,
     crashed: false,
+    tabs: [],
   })
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -144,7 +213,8 @@ export function BrowserPane({
   useEffect(
     () =>
       window.executioner.browser.onState((e) => {
-        if (e.id === id) setState(e.state)
+        // A push without tabs is a browser that has only the one it shows.
+        if (e.id === id) setState({ ...e.state, tabs: (e.state as Partial<BrowserState>).tabs ?? [] })
       }),
     [id],
   )
@@ -157,6 +227,8 @@ export function BrowserPane({
   // nothing on the page is covered. The area's ResizeObserver reports that; placing again when
   // the banner comes or goes means the bounds never depend on that callback alone.
   const asking = ask !== undefined
+  // The tab strip shows once there is a second tab, and takes its height from the page area too.
+  const tabbed = state.tabs.length > 1
   useEffect(() => {
     const el = pageRef.current
     const api = window.executioner.browser
@@ -184,9 +256,9 @@ export function BrowserPane({
       ro.disconnect()
       window.removeEventListener('resize', send)
     }
-  }, [root, id, visible, crashed, asking])
+  }, [root, id, visible, crashed, asking, tabbed])
 
-  const operate = (op: 'back' | 'forward' | 'reload' | 'stop' | { navigate: string }): void => {
+  const operate = (op: BrowserOp): void => {
     setError(null)
     window.executioner.browser.operator({ root, id, op }).catch((e: unknown) => {
       setError(e instanceof Error ? e.message : 'Could not do that')
@@ -201,6 +273,7 @@ export function BrowserPane({
 
   return (
     <div data-browser-pane={id} data-active={active} className="flex h-full flex-col">
+      {tabbed && <TabStrip tabs={state.tabs} onSelect={(tab) => operate({ selectTab: tab })} onClose={(tab) => operate({ closeTab: tab })} onNew={() => operate('newTab')} />}
       <div className="relative flex h-10 shrink-0 items-center gap-1 border-b border-glass-border px-2">
         <Button variant="ghost" size="icon-xs" className="size-7" aria-label="Back" disabled={!state.canGoBack} onClick={() => operate('back')}>
           <ArrowLeft className="size-3.5" strokeWidth={1.75} />
@@ -234,6 +307,11 @@ export function BrowserPane({
           }}
           className="h-7 min-w-0 flex-1 px-3 text-xs"
         />
+        {!tabbed && (
+          <Button variant="ghost" size="icon-xs" className="size-7" aria-label="New tab" onClick={() => operate('newTab')}>
+            <Plus className="size-3.5" strokeWidth={1.75} />
+          </Button>
+        )}
         {error !== null && (
           <span role="alert" className="max-w-[160px] truncate text-[11px] text-status-error" title={error}>
             {error}

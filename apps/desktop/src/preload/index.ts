@@ -53,7 +53,7 @@ contextBridge.exposeInMainWorld('executioner', {
     operator: (req: {
       root: string
       id: string
-      op: 'back' | 'forward' | 'reload' | 'stop' | { navigate: string }
+      op: 'back' | 'forward' | 'reload' | 'stop' | 'newTab' | { navigate: string } | { selectTab: string } | { closeTab: string }
     }): Promise<void> => ipcRenderer.invoke('browser-operator', req) as Promise<void>,
     onState: (
       listener: (e: {
@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('executioner', {
           canGoBack: boolean
           canGoForward: boolean
           crashed: boolean
+          tabs: { id: string; url: string; title: string; loading: boolean; active: boolean }[]
         }
       }) => void,
     ): (() => void) => {
