@@ -214,9 +214,19 @@ const BROWSER_SCHEMAS: ToolSchema[] = [
     },
   },
   {
+    name: 'browser_fill_credential',
+    description:
+      'Type a vault credential into a form in the shared browser, without ever seeing it. For a login: take a browser_snapshot of the login page, then pass name (from list_credentials or request_credential), passwordRef (the ref of the password input) and usernameRef (the ref of the username or email input; omit it if you already typed the username). For a one-time code you asked for with request_credential kind "code": pass name and fieldRef (the ref of the code input); the code is spent by the call. The app types the values itself and, unless submit is false, presses Enter to submit. You get back {filled, url, title}, never the values. It is refused when the page is not on the host the credential is bound to, when the password field sits in a frame of another site, or when you have already run browser_eval on this page (navigate to the login page again and fill first). Until the form is submitted or the page navigates, browser_eval and browser_screenshot are refused. HTTP basic auth prompts and header credentials need no call at all: the browser answers them from the vault on its own.' + shared,
+    inputSchema: {
+      type: 'object',
+      properties: { name: str, passwordRef: refProp, usernameRef: refProp, fieldRef: refProp, submit: { type: 'boolean' } },
+      required: ['name'],
+    },
+  },
+  {
     name: 'browser_ask_operator',
     description:
-      'Ask the operator to carry out ONE short, concrete step that only they can do in your browser right now — solve a CAPTCHA, enter an MFA/SMS/email code, or complete an interactive login prompt — and wait for them. Keep message to one or two plain sentences naming that single action; the operator reads it on a small bar and in a dialog, so a wall of text does not fit. This is NOT a channel for questions, decisions, or messages to the human: do NOT use it to ask the operator to choose scope or strategy, to decide whether to proceed or pivot, to create or hand over accounts, test data, vehicles or other fixtures, or to supply passwords or other credentials for you to type. If what you actually have is a question, a go/no-go decision, or a request for the operator to set something up, stop and write it in your findings or run summary instead of calling this tool. Never try to solve a CAPTCHA yourself. The operator sees message and presses Done when finished, optionally with a reply (for example the MFA code to type). The call waits up to timeoutSec (default 45, at most 50) and returns {answered:true, reply?} when they are done. If they are not done yet it returns {answered:false, pending:true, reason:"timeout"}: the ask stays up, so call again with the same message to keep waiting. A repeated call joins the same ask without notifying the operator again, and if they finished between calls it returns their answer straight away. {answered:false, reason:"closed"} means the browser went away.' + shared,
+      'Ask the operator to carry out ONE short, concrete step that only they can do in your browser right now — solve a CAPTCHA, approve a push prompt, or complete an interactive login step (for an MFA, SMS or email code, use request_credential with kind "code" instead: the operator types it into a pop-up and it never passes through you) — and wait for them. Keep message to one or two plain sentences naming that single action; the operator reads it on a small bar and in a dialog, so a wall of text does not fit. This is NOT a channel for questions, decisions, or messages to the human: do NOT use it to ask the operator to choose scope or strategy, to decide whether to proceed or pivot, to create or hand over accounts, test data, vehicles or other fixtures, or to supply passwords or other credentials for you to type (a credential goes through request_credential, which never shows it to you). If what you actually have is a question, a go/no-go decision, or a request for the operator to set something up, stop and write it in your findings or run summary instead of calling this tool. Never try to solve a CAPTCHA yourself. The operator sees message and presses Done when finished, optionally with a reply (for example the MFA code to type). The call waits up to timeoutSec (default 45, at most 50) and returns {answered:true, reply?} when they are done. If they are not done yet it returns {answered:false, pending:true, reason:"timeout"}: the ask stays up, so call again with the same message to keep waiting. A repeated call joins the same ask without notifying the operator again, and if they finished between calls it returns their answer straight away. {answered:false, reason:"closed"} means the browser went away.' + shared,
     inputSchema: {
       type: 'object',
       properties: { message: str, timeoutSec: { type: 'number' } },
@@ -314,6 +324,34 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     description:
       'Run a shell command and get back its stdout, stderr and exit code. Omit backend (or pass "local") to run on this machine; pass a saved backend profile id to run the command on that backend (SSH/Docker/local). Has a hard timeout so it never hangs.',
     inputSchema: { type: 'object', properties: { command: str, backend: str }, required: ['command'] },
+  },
+  {
+    name: 'list_credentials',
+    description:
+      'List the credentials the operator has put in this engagement\'s vault: name, kind (basic, bearer, header, login), the host each is bound to, and the username. The secret is never returned, and you do not need it. For the host a credential is bound to, HTTP requests from your shell are authenticated for you by the local proxy your terminal already uses (HTTP_PROXY), and the shared browser authenticates too. Call this when you meet a 401, a 403 or a login wall, before asking for anything.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'request_credential',
+    description:
+      'Ask the operator for a credential you need to continue: a pop-up opens in the app and they type only the secret (and the username, if you did not pass it). Everything else is your call, so get it right: the operator is not asked to check it. You never receive the secret; the result is only {status, name, kind, host, username}, and from then on requests to that host are authenticated for you. Use this instead of asking for a password, token or key in chat, and never ask the operator to paste one to you. kind is "basic" for HTTP basic auth (a 401 with WWW-Authenticate: Basic), "bearer" for a token sent as Authorization: Bearer, "header" for a value sent under another header such as X-Api-Key or Cookie (give headerName), "login" for the username and password of a login form (then fill it with browser_fill_credential), or "code" for a one-time code such as an MFA, SMS or email code: pass digits (how many characters the field expects, default 6), then type it into the page with browser_fill_credential and fieldRef. A code is used once, is never saved, and is asked for again each time. host is the hostname the credential is for, with a port only if it applies to one port. name is a short handle you choose, like staging-basic. reason is one sentence the operator reads, saying what you hit. username is optional: pass it only if you already know it. Set includeSubdomains to true only when the same credential is valid on subdomains of the host, and allowInvalidCert to true only when you saw that host serve a self-signed or otherwise invalid certificate. Returns {status:"exists"} at once when the vault already covers that host; if that stored credential was rejected by the target, call again with replace:true so the operator can correct it. The call waits up to timeoutSec (default 45, at most 50) and returns {status:"pending"} if they have not answered. The pop-up stays up, so on pending call again at once with the same arguments, and keep calling until you get saved, exists or denied. Waiting is your job: never end your turn on pending, and never ask the operator to tell you when they have filled it in. {status:"denied"} means the operator declined; do not ask again, carry on without it and say so in your summary.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str,
+        kind: { type: 'string', enum: ['basic', 'bearer', 'header', 'login', 'code'] },
+        digits: { type: 'number' },
+        host: str,
+        username: str,
+        headerName: str,
+        reason: str,
+        includeSubdomains: { type: 'boolean' },
+        allowInvalidCert: { type: 'boolean' },
+        replace: { type: 'boolean' },
+        timeoutSec: { type: 'number' },
+      },
+      required: ['name', 'kind', 'host', 'reason'],
+    },
   },
   { name: 'set_node_output', description: 'Return structured data as this agent node output for downstream steps.', inputSchema: { type: 'object', properties: { data: { type: 'object' } }, required: ['data'] } },
   {

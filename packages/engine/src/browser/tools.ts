@@ -1,11 +1,13 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import { canonicaliseAsset, evaluateScope, isCanonicalAsset, type BrowserAction } from '@exe/protocol'
+import { canonicaliseAsset, evaluateScope, isCanonicalAsset, type BrowserAction, type BrowserCredential } from '@exe/protocol'
 import type { Project } from '@exe/project'
 import type { ToolCaller } from '../mcp/toolset.js'
 import type { BrowserHostHub } from './host-hub.js'
 import type { BrowserRegistry } from './registry.js'
+import type { CredentialVault, ResolvedCredential } from '../vault/vault.js'
+import { engineLog, errorFields } from '../infra/log.js'
 
 /** A tool result that also carries an image, which rpc.ts turns into MCP image content. */
 export interface McpImageResult {
@@ -33,6 +35,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_drag',
   'browser_emulate',
   'browser_ask_operator',
+  'browser_fill_credential',
 ] as const
 
 export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number]
@@ -147,10 +150,18 @@ const ARGS = {
       .default(DEFAULT_ASK_TIMEOUT_SEC)
       .transform((sec) => Math.min(sec, MAX_ASK_TIMEOUT_SEC)),
   }),
+  browser_fill_credential: z.object({
+    name: z.string().min(1),
+    passwordRef: z.string().min(1).optional(),
+    fieldRef: z.string().min(1).optional(),
+    usernameRef: z.string().min(1).optional(),
+    submit: z.boolean().default(true),
+  }),
 } as const satisfies Record<BrowserToolName, z.ZodType>
 
 /** The tools that forward to the browser; browser_ask_operator is engine only. */
 const ACTION: Record<Exclude<BrowserToolName, 'browser_ask_operator'>, BrowserAction> = {
+  browser_fill_credential: 'fill_credential',
   browser_open: 'ensure',
   browser_navigate: 'navigate',
   browser_snapshot: 'snapshot',
@@ -175,6 +186,58 @@ export interface BrowserToolsDeps {
   registry: BrowserRegistry
   hub: BrowserHostHub
   project: Project
+  /** The credential vault the browser authenticates from. Absent, the browser uses none. */
+  vault?: CredentialVault
+}
+
+function wire(c: ResolvedCredential): BrowserCredential {
+  return {
+    name: c.name,
+    kind: c.kind,
+    host: c.host,
+    includeSubdomains: c.includeSubdomains,
+    username: c.username,
+    headerName: c.headerName,
+    secret: c.secret,
+  }
+}
+
+/**
+ * Keeps each embedded browser's copy of the vault current. The desktop driver
+ * applies credentials itself (auth challenges, headers), so it needs the values;
+ * they are sent again whenever the vault changes or the browser changes hands,
+ * since a session-only credential follows the browser's owner.
+ */
+export class BrowserCredentialSync {
+  /** browser id → the `host/version/owner` its driver last received. */
+  private readonly sent = new Map<string, string>()
+
+  constructor(private readonly deps: { registry: BrowserRegistry; hub: BrowserHostHub; vault: CredentialVault }) {}
+
+  /** Bring one browser up to date. Does nothing when its copy is current. */
+  async sync(browserId: string): Promise<void> {
+    const { registry, hub, vault } = this.deps
+    const item = registry.get(browserId)
+    if (item === undefined || !hub.connected()) return
+    const stamp = `${String(hub.generation)}/${String(vault.version)}/${item.owner ?? ''}`
+    if (this.sent.get(browserId) === stamp) return
+    this.sent.set(browserId, stamp)
+    try {
+      await hub.call(browserId, 'credentials', { credentials: vault.forBrowser(item.owner).map(wire) })
+    } catch (e) {
+      // Not delivered: send it again next time rather than leave the browser with a stale copy.
+      this.sent.delete(browserId)
+      throw e
+    }
+  }
+
+  /** Bring every open browser up to date, for the operator's own browsing. Best-effort. */
+  syncAll(): void {
+    for (const item of this.deps.registry.list()) {
+      void this.sync(item.id).catch((e: unknown) => engineLog.debug('vault', 'Browser credentials not synced', errorFields(e)))
+    }
+  }
+
 }
 
 function isBrowserTool(name: string): name is BrowserToolName {
@@ -183,7 +246,12 @@ function isBrowserTool(name: string): name is BrowserToolName {
 
 /** The agent-facing browser tools. Each call drives the browser its own session owns, never one named by the agent. */
 export class BrowserTools {
-  constructor(private readonly deps: BrowserToolsDeps) {}
+  readonly credentials: BrowserCredentialSync | undefined
+
+  constructor(private readonly deps: BrowserToolsDeps) {
+    this.credentials =
+      deps.vault === undefined ? undefined : new BrowserCredentialSync({ registry: deps.registry, hub: deps.hub, vault: deps.vault })
+  }
 
   /** Judged against the scope rules for the agent's information; never enforced. */
   private scopeStatus(url: string): string | undefined {
@@ -197,8 +265,9 @@ export class BrowserTools {
     const { registry, hub, project } = this.deps
     const sessionId = caller.sessionId
     if (sessionId === undefined || sessionId === '') throw new Error('Browser tools need an agent session.')
-    const parsed = ARGS[name].parse(args ?? {}) as Record<string, unknown>
+    let parsed = ARGS[name].parse(args ?? {}) as Record<string, unknown>
     const item = registry.browserFor(sessionId)
+    let spentCode: ResolvedCredential | undefined
 
     if (name === 'browser_ask_operator') {
       // No activity mark: the page is the operator's while the agent waits.
@@ -221,10 +290,32 @@ export class BrowserTools {
       parsed.paths = paths
     }
 
+    if (name === 'browser_fill_credential') {
+      const vault = this.deps.vault
+      if (vault === undefined) throw new Error('The credential vault is not available in this session.')
+      const cred = vault.byName(String(parsed.name), sessionId)
+      if (cred === undefined) throw new Error(`No credential named ${String(parsed.name)}. Call list_credentials, or request_credential to ask the operator for one.`)
+      if (cred.kind !== 'login' && cred.kind !== 'basic' && cred.kind !== 'code') {
+        throw new Error(`${cred.name} is a ${cred.kind} credential, which is sent as a header for you. Only a login, basic or code credential fills a form.`)
+      }
+      const fieldRef = cred.kind === 'code' ? (parsed.fieldRef ?? parsed.passwordRef) : (parsed.passwordRef ?? parsed.fieldRef)
+      if (fieldRef === undefined) throw new Error(cred.kind === 'code' ? 'Pass fieldRef, the ref of the code input.' : 'Pass passwordRef, the ref of the password input.')
+      parsed.passwordRef = fieldRef
+      spentCode = cred.kind === 'code' ? cred : undefined
+      // The value goes to the desktop driver, which types it; the agent gets back only that it was filled.
+      parsed = { passwordRef: parsed.passwordRef, usernameRef: parsed.usernameRef, submit: parsed.submit, credential: wire(cred) }
+      vault.touch(cred)
+    }
+
+    // The driver applies credentials itself, so it must hold the current set before it acts.
+    await this.credentials?.sync(item.id).catch((e: unknown) => engineLog.debug('vault', 'Browser credentials not synced', errorFields(e)))
+
     registry.activity(item.id, true)
     let raw: unknown
     try {
       raw = await hub.call(item.id, ACTION[name], parsed)
+      // A one-time code is spent once typed, so it cannot be filled anywhere a second time.
+      if (spentCode !== undefined) this.deps.vault?.remove(spentCode.id)
     } finally {
       registry.activity(item.id, false)
     }
@@ -250,6 +341,8 @@ export class BrowserTools {
         return { url: url ?? '', title: title ?? '' }
       case 'browser_eval':
         return { value: result.value }
+      case 'browser_fill_credential':
+        return { filled: result.filled === true, url: url ?? '', title: title ?? '' }
       case 'browser_wait':
         return { url: url ?? '', title: title ?? '', matched: result.matched === true }
       case 'browser_log':

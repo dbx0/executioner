@@ -37,4 +37,10 @@ export const globalLayout = {
   logCrashes: () => join(globalDir(), 'logs', 'crashes'),
   /** The logging setting (minimum level). */
   loggingConfig: () => join(globalDir(), 'logging.json'),
+  /** The credential vault's key: wrapped by the desktop's safeStorage, or raw when that is unavailable. */
+  vaultKey: () => join(globalDir(), 'vault.key'),
+  /** The local CA the credential proxy signs intercepted hosts with, and the trust bundle agents get. */
+  vaultCa: () => join(globalDir(), 'vault-ca'),
+  /** The credential vault settings (the proxy switch). */
+  vaultConfig: () => join(globalDir(), 'vault.json'),
 }

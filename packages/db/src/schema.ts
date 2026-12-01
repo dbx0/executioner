@@ -94,6 +94,29 @@ export const SECRETS_DDL = `CREATE TABLE IF NOT EXISTS secrets (
 `
 
 /**
+ * Target credentials agents use without reading them. `secret` is ciphertext
+ * (AES-256-GCM under the user's vault key); everything else is plain so the
+ * operator and the agent can tell credentials apart. Engagement-level: a
+ * credential belongs to the hosts of one engagement.
+ */
+export const CREDENTIALS_DDL = `CREATE TABLE IF NOT EXISTS credentials (
+  id                 TEXT PRIMARY KEY,
+  name               TEXT NOT NULL UNIQUE,
+  kind               TEXT NOT NULL,
+  host               TEXT NOT NULL,
+  include_subdomains INTEGER NOT NULL DEFAULT 0,
+  username           TEXT NOT NULL DEFAULT '',
+  header_name        TEXT NOT NULL DEFAULT '',
+  secret             TEXT NOT NULL,
+  allow_invalid_cert INTEGER NOT NULL DEFAULT 0,
+  source             TEXT NOT NULL DEFAULT 'operator',
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  last_used_at       TEXT
+);
+`
+
+/**
  * Actions that apply in every engagement: "whenever a domain is added, run
  * Domain recon". Same columns as an engagement's own `schedules`, so one
  * repository drives both. `target_id` is always NULL here, and is a plain
@@ -214,6 +237,8 @@ CREATE INDEX IF NOT EXISTS ix_findings_target ON findings(target_id);
 CREATE INDEX IF NOT EXISTS ix_findings_status ON findings(status);
 
 ${SECRETS_DDL}
+
+${CREDENTIALS_DDL}
 
 -- Legacy: custom nodes are user-level now, for the same reason as workflows.
 ${CUSTOM_NODES_DDL}

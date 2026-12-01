@@ -25,10 +25,14 @@ export class BrowserHostHub {
     this.timeoutMs = opts.timeoutMs ?? 60_000
   }
 
+  /** Counts the hosts that have attached. A new host has fresh drivers, which hold none of what the last was sent. */
+  generation = 0
+
   /** A newer host replaces the older one, which is closed. */
   attach(socket: HostSocket): void {
     const previous = this.host
     this.host = socket
+    this.generation += 1
     if (previous !== undefined) {
       this.failAll()
       previous.close()

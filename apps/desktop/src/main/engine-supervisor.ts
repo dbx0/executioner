@@ -47,6 +47,11 @@ export interface SupervisorOptions {
   onLog?: (line: LogLine) => void
   /** Current app log level, handed to each engine as EXECUTIONER_LOG_LEVEL. */
   logLevel?: () => LogLevel
+  /**
+   * Extra environment resolved at each spawn, for values that only exist once
+   * the app is ready (the credential vault key, unwrapped from the OS keychain).
+   */
+  extraEnv?: () => NodeJS.ProcessEnv
 }
 
 /** A live engine: the child process and the connection that reaches it. */
@@ -79,6 +84,7 @@ export class EngineSupervisor {
   private readonly enginePath: string
   private readonly nodeBin: string
   private readonly spawnEnv: NodeJS.ProcessEnv
+  private readonly extraEnv: (() => NodeJS.ProcessEnv) | undefined
   private readonly spawnFn: SpawnFn
   private readonly fetchFn: FetchFn
   private readonly onReady: ((conn: EngineConnection) => void) | undefined
@@ -90,6 +96,7 @@ export class EngineSupervisor {
     this.enginePath = options.enginePath
     this.nodeBin = options.nodeBin ?? process.execPath
     this.spawnEnv = options.spawnEnv ?? process.env
+    this.extraEnv = options.extraEnv
     this.spawnFn = options.spawnFn ?? (spawn as unknown as SpawnFn)
     this.fetchFn = options.fetchFn ?? ((url) => fetch(url).then((r) => ({ ok: r.ok })))
     this.onReady = options.onReady
@@ -150,7 +157,11 @@ export class EngineSupervisor {
       this.onLog?.({ t: new Date().toISOString(), lvl: 'info', src: `engine:${sourceId}`, msg: 'Engine starting', data: { engagement: projectDir } })
       const child = this.spawnFn(this.nodeBin, [...ENGINE_V8_FLAGS, this.enginePath, 'serve', projectDir], {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: this.logLevel === undefined ? this.spawnEnv : { ...this.spawnEnv, EXECUTIONER_LOG_LEVEL: this.logLevel() },
+        env: {
+          ...this.spawnEnv,
+          ...(this.logLevel === undefined ? {} : { EXECUTIONER_LOG_LEVEL: this.logLevel() }),
+          ...this.extraEnv?.(),
+        },
       })
       const stdoutDecoder = new StringDecoder('utf8')
       const stderrDecoder = new StringDecoder('utf8')

@@ -8,12 +8,15 @@ import { NodeRegistry, loadManifests, bundledManifestsDir } from '@exe/nodes'
 import { LoggedPtyRegistry } from './agents/launch-log.js'
 import { testBackend } from './infra/backend-test.js'
 import { enrollSshKey } from './infra/ssh-enroll.js'
-import { collectMasks, engineLog } from './infra/log.js'
+import { collectMasks, engineLog, errorFields } from './infra/log.js'
+import { captureVaultKey } from './vault/crypto.js'
+import { loadCertificateAuthority } from './vault/ca.js'
+import { CredentialProxy, upstreamFromEnv, type UpstreamProxy } from './vault/proxy.js'
 import { generateToken } from './transport/auth.js'
 import { EventBus } from './transport/events.js'
 import { Executor } from './execution/executor.js'
 import { CancellationRegistry } from './execution/cancellation.js'
-import { createApp } from './transport/server.js'
+import { createApp, createVault, safeMaskValues } from './transport/server.js'
 import { attachEventSocket } from './transport/ws.js'
 import { attachPtySocket } from './transport/pty-ws.js'
 import { attachBrowserHostSocket } from './browser/socket.js'
@@ -62,6 +65,8 @@ function flag(argv: string[], name: string): string | undefined {
 }
 
 export async function runCli(argv: string[]): Promise<number> {
+  // Before anything can be spawned: the vault key must not be inherited by a child.
+  captureVaultKey()
   const [command, dir] = argv
 
   if (command === undefined || command === '--help' || command === '-h') {
@@ -171,7 +176,6 @@ export async function runCli(argv: string[]): Promise<number> {
       engineLog.info('process', 'Closed runs interrupted by a previous shutdown', { count: stale })
     }
 
-    engineLog.setMasks(collectMasks(project))
     // Log a fatal error before the default handling takes the process down.
     const logFatal = (msg: string, reason: unknown): void => {
       const err = reason instanceof Error ? reason : new Error(String(reason))
@@ -199,7 +203,35 @@ export async function runCli(argv: string[]): Promise<number> {
     // through this mutable holder when it builds argv for spawned agents.
     const connection = { port: 0, token }
     const browsers = { registry: new BrowserRegistry(busBrowserPublisher(bus)), hub: new BrowserHostHub() }
-    const app = createApp({ project, token, bus, registry, executor, runs, ptyRegistry, connection, browsers })
+    const vault = createVault(project, bus)
+    engineLog.setMasks([...collectMasks(project), ...safeMaskValues(vault)])
+    // The injecting proxy agent terminals are routed through. Agents still work
+    // without it, so a proxy that cannot start is a warning, not a failed launch.
+    let credentialProxy: CredentialProxy | undefined
+    try {
+      credentialProxy = new CredentialProxy({
+        vault,
+        ca: loadCertificateAuthority(),
+        ...(upstreamFromEnv() === undefined ? {} : { upstream: upstreamFromEnv() as UpstreamProxy }),
+      })
+      await credentialProxy.listen()
+    } catch (e) {
+      credentialProxy = undefined
+      engineLog.warn('vault', 'The credential proxy could not start', errorFields(e))
+    }
+    const app = createApp({
+      project,
+      token,
+      bus,
+      registry,
+      executor,
+      runs,
+      ptyRegistry,
+      connection,
+      browsers,
+      vault,
+      ...(credentialProxy === undefined ? {} : { credentialProxy }),
+    })
 
     const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
       const s = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => resolve(s))

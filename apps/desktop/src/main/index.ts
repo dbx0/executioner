@@ -14,6 +14,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  safeStorage,
   session,
   shell,
   type IpcMainEvent,
@@ -22,6 +23,7 @@ import {
 } from 'electron'
 import { BROWSER_APP_CLOSED, globalLayout } from '@exe/protocol'
 import type { LogLine } from '@exe/protocol'
+import { resolveVaultKey } from './vault-key.js'
 import { collectConnectionHints } from './connection-hints.js'
 import { BrowserHostClient } from './browser/host-client.js'
 import { BrowserManager, type DialogInfo } from './browser/manager.js'
@@ -130,10 +132,31 @@ function sameDir(a: string, b: string): boolean {
 const hostClients = new Map<string, { root: string; client: BrowserHostClient }>()
 let browserManager: BrowserManager | undefined
 
+/**
+ * The credential vault key for the engines, unwrapped once per app run. Engines
+ * only start after the app is ready, which is also when safeStorage can be used.
+ */
+let vaultKey: { value: string | undefined } | undefined
+function vaultKeyEnv(): NodeJS.ProcessEnv {
+  if (vaultKey === undefined) {
+    try {
+      vaultKey = { value: resolveVaultKey(safeStorage, globalLayout.vaultKey()) }
+      if (vaultKey.value === undefined) {
+        logger.warn('main', 'The credential vault key could not be unwrapped; saved credentials are unavailable')
+      }
+    } catch (err) {
+      vaultKey = { value: undefined }
+      logger.warn('main', 'The credential vault key could not be read', { error: String(err) })
+    }
+  }
+  return vaultKey.value === undefined ? {} : { EXECUTIONER_VAULT_KEY: vaultKey.value }
+}
+
 const supervisor = new EngineSupervisor({
   enginePath,
   nodeBin,
   spawnEnv,
+  extraEnv: vaultKeyEnv,
   onLog: (line: LogLine) => logger.log(line),
   logLevel: () => logger.level(),
   // The engine asks the app to host its embedded browsers over a socket. A

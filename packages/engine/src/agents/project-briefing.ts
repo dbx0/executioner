@@ -34,6 +34,8 @@ const TOOL_BRIEFS: Record<ToolName, string> = {
     'record a proven issue with a severity, a short description and the evidence in `details`; re-reporting one you already filed refreshes it rather than duplicating it. Write `description` and `details` as Markdown, with a fenced code block around every command, request, response and payload',
   update_finding: 'change a finding, such as setting its status once triaged',
   list_backends: 'the execution backends',
+  list_credentials: 'the credentials in the vault, by name, host and username; never the secret',
+  request_credential: 'ask the operator for a credential through a pop-up; you get a name back, never the value',
   run_command: 'run a shell command on a backend',
   list_workflows: 'the saved workflows',
   run_workflow: 'run a saved workflow against a target',
@@ -61,7 +63,8 @@ const TOOL_BRIEFS: Record<ToolName, string> = {
   browser_mouse: 'move, click, press or scroll the mouse at viewport coordinates',
   browser_drag: 'drag from one element or point to another',
   browser_emulate: 'override the user agent, geolocation, locale or timezone',
-  browser_ask_operator: 'ask the operator to do one short thing only they can do in the browser, like a CAPTCHA or MFA code — never for questions, decisions, credentials or setting up accounts',
+  browser_fill_credential: 'sign in to a login form with a vault credential; the app types it, you never see it',
+  browser_ask_operator: 'ask the operator to do one short thing only they can do in the browser, like a CAPTCHA or a push approval — never for questions, decisions, credentials or setting up accounts',
 }
 
 /** Targets listed inline before the briefing switches to "call list_targets". */
@@ -193,6 +196,22 @@ export function buildProjectBriefing(
   } catch (e) {
     /* finding read failure: fall through */
     engineLog.warn('agents', 'Briefing could not read findings', errorFields(e))
+  }
+
+  if (has('request_credential')) {
+    sections.push(
+      [
+        'Credentials: this engagement has a vault, and you use what is in it without ever holding the values.',
+        '- When you meet a 401, a 403 or a login wall, call `list_credentials`. If nothing covers that host, call `request_credential`: the operator types the secret into a pop-up and you get back only a name. If it returns `pending`, call it again straight away and keep calling until it is answered; do not stop and ask the operator to tell you when they are done. Never ask for a password, token or key in chat, and never ask the operator to paste one.',
+        '- Your shell is already routed through a local proxy (`$HTTP_PROXY`). For a host a credential is bound to, it adds the header for you and removes the value from responses, so send no credential yourself: plain `curl https://host/` is authenticated. A tool that ignores the proxy variables takes it through its own flag, for example `ffuf -x "$HTTP_PROXY"` or `nuclei -proxy "$HTTP_PROXY"`.',
+        '- The same applies to `run_command` on `local`. A remote backend does not go through the proxy, so run requests that need a vault credential from your own shell or on `local`.',
+        '- A header you send yourself always wins, so testing other credentials works as usual. To send a request with no credential at all, bypass the proxy (`curl --noproxy "*"`). When a host has several identities, pick one with the request header `X-Executioner-Credential: <name>`.',
+        ...(has('browser_fill_credential')
+          ? ['- In the shared browser, HTTP basic auth prompts and header credentials are answered from the vault on their own. For a login form, take a snapshot and call `browser_fill_credential` with the refs of the fields; never type a password with `browser_type`. For an MFA, SMS or email code, call `request_credential` with kind `code` and type it with `browser_fill_credential` and `fieldRef`: the operator enters it in a pop-up and it never passes through you.']
+          : []),
+        '- If the target rejects a stored credential, call `request_credential` again with `replace: true` rather than asking in chat.',
+      ].join('\n'),
+    )
   }
 
   if (memoryDir !== undefined) {

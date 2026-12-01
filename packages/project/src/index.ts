@@ -12,6 +12,7 @@ import {
   FindingRepository,
   BackendProfileRepository,
   SecretRepository,
+  CredentialRepository,
   CustomNodeRepository,
   ScheduleRepository,
   DefaultActionRepository,
@@ -49,6 +50,8 @@ export interface Project {
   backends: BackendProfileRepository
   /** API credentials. USER-level: the same keys in every engagement. */
   secrets: SecretRepository
+  /** Target credentials agents use without reading them. Engagement-level; values are ciphertext. */
+  credentials: CredentialRepository
   /** Custom nodes. USER-level, so a shared workflow can name them anywhere. */
   customNodes: CustomNodeRepository
   schedules: ScheduleRepository
@@ -118,6 +121,7 @@ function attach(root: string, config: ProjectConfig): Project {
     findings: new FindingRepository(db),
     backends: new BackendProfileRepository(globalDb),
     secrets: new SecretRepository(globalDb),
+    credentials: new CredentialRepository(db),
     customNodes: new CustomNodeRepository(globalDb),
     schedules: new ScheduleRepository(db),
     defaultActions: new DefaultActionRepository(globalDb),

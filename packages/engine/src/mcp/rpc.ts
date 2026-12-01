@@ -66,15 +66,16 @@ export async function dispatchRpc(
         const { data, mimeType } = result.__mcpImage
         return {
           ...base,
-          result: { content: [{ type: 'text', text: JSON.stringify(result.result) }, { type: 'image', data, mimeType }] },
+          result: { content: [{ type: 'text', text: toolset.scrub(JSON.stringify(result.result)) }, { type: 'image', data, mimeType }] },
         }
       }
-      return { ...base, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } }
+      // Every result passes the vault scrubber: a target can echo a credential back.
+      return { ...base, result: { content: [{ type: 'text', text: toolset.scrub(JSON.stringify(result)) }] } }
     } catch (error) {
       // MCP convention: a tool that fails returns isError content, not a protocol error.
       // The agent sees the message; it is usually an input problem, so debug.
       engineLog.debug('mcp', 'Tool call failed', { tool: name, ...errorFields(error) })
-      return { ...base, result: { isError: true, content: [{ type: 'text', text: (error as Error).message }] } }
+      return { ...base, result: { isError: true, content: [{ type: 'text', text: toolset.scrub((error as Error).message) }] } }
     }
   }
 

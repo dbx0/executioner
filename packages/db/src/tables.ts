@@ -157,6 +157,22 @@ export const secrets = sqliteTable('secrets', {
   updatedAt: text('updated_at').notNull(),
 })
 
+export const credentials = sqliteTable('credentials', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  kind: text('kind').notNull(),
+  host: text('host').notNull(),
+  includeSubdomains: integer('include_subdomains', { mode: 'boolean' }).notNull().default(false),
+  username: text('username').notNull().default(''),
+  headerName: text('header_name').notNull().default(''),
+  secret: text('secret').notNull(),
+  allowInvalidCert: integer('allow_invalid_cert', { mode: 'boolean' }).notNull().default(false),
+  source: text('source').notNull().default('operator'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  lastUsedAt: text('last_used_at'),
+})
+
 export const customNodes = sqliteTable('custom_nodes', {
   id: text('id').primaryKey(),
   definition: text('definition').notNull(),
@@ -257,6 +273,7 @@ export const projectTables = {
   backendProfiles,
   findings,
   secrets,
+  credentials,
   customNodes,
   schedules,
   savedAgents,

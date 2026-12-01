@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Bot, Boxes, KeyRound, Palette, Plug, ScrollText, SlidersHorizontal, Sparkles, Wrench } from 'lucide-react'
+import { Bot, Boxes, KeyRound, LockKeyhole, Palette, Plug, ScrollText, SlidersHorizontal, Sparkles, Wrench } from 'lucide-react'
 import { useApp } from '../store.js'
 import { cn } from '../lib/utils.js'
 import { GlassPanel } from '../components/ui/glass-panel.js'
@@ -14,6 +14,7 @@ import { AppearanceSection } from './settings/AppearanceSection.js'
 import { ConnectionsSection } from './settings/ConnectionsSection.js'
 import { GeneralSection } from './settings/GeneralSection.js'
 import { SecretsSectionPage } from './settings/SecretsSectionPage.js'
+import { CredentialsSection } from './settings/CredentialsSection.js'
 import { LogsSection } from './settings/LogsSection.js'
 
 interface Section {
@@ -33,6 +34,7 @@ const SECTIONS: Section[] = [
   { id: 'skills', label: 'Skills', icon: Sparkles, Component: SkillsSection },
   { id: 'tools', label: 'Tools', icon: Wrench, Component: ToolsSection },
   { id: 'secrets', label: 'Secrets', icon: KeyRound, Component: SecretsSectionPage },
+  { id: 'credentials', label: 'Credentials', icon: LockKeyhole, Component: CredentialsSection },
   { id: 'logs', label: 'Logs', icon: ScrollText, Component: LogsSection },
 ]
 

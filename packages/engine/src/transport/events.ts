@@ -1,6 +1,6 @@
 import { engineLog, errorFields } from '../infra/log.js'
 
-export type EngineEventType = 'status' | 'stdout' | 'stderr' | 'done' | 'agent' | 'change' | 'browser'
+export type EngineEventType = 'status' | 'stdout' | 'stderr' | 'done' | 'agent' | 'change' | 'browser' | 'credential'
 
 export interface EngineEventInput {
   type: EngineEventType

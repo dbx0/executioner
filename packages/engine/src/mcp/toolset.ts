@@ -18,7 +18,8 @@ import { graphSchema, validateGraph, withStartNode } from '@exe/graph'
 import { writeProgramDescription, type Project } from '@exe/project'
 import { launcherForProfile, type CommandLauncher } from '../infra/launcher.js'
 import { buildNodeTypes } from './node-types.js'
-import { normaliseScopePattern, type RunRepository } from '@exe/db'
+import { CREDENTIAL_KINDS, normaliseScopePattern, type RunRepository } from '@exe/db'
+import type { CredentialVault } from '../vault/vault.js'
 import { BrowserTools, type BrowserToolName } from '../browser/tools.js'
 import type { BrowserRegistry } from '../browser/registry.js'
 import type { BrowserHostHub } from '../browser/host-hub.js'
@@ -56,6 +57,13 @@ export interface ToolsetDeps {
   commandTimeoutMs?: number
   /** The embedded browsers behind the browser_* tools. Absent, those tools report the app closed. */
   browsers?: { registry: BrowserRegistry; hub: BrowserHostHub }
+  /** The credential vault behind list_credentials and request_credential, and the scrubber on every result. */
+  vault?: CredentialVault
+  /**
+   * The credential proxy environment for a session, so a local run_command is
+   * authenticated the same way the agent's own shell is. Absent when the proxy is off.
+   */
+  proxyEnv?: (sessionId: string | undefined) => Record<string, string> | undefined
 }
 
 /**
@@ -113,6 +121,25 @@ const updateFindingArgs = z.object({
   description: z.string().optional(),
   details: z.string().optional(),
 })
+const DEFAULT_CREDENTIAL_WAIT_SEC = 45
+const MAX_CREDENTIAL_WAIT_SEC = 50
+const requestCredentialArgs = z.object({
+  name: z.string().min(1),
+  kind: z.enum(CREDENTIAL_KINDS),
+  host: z.string().min(1),
+  username: z.string().optional(),
+  headerName: z.string().optional(),
+  reason: z.string().min(1),
+  includeSubdomains: z.boolean().optional(),
+  allowInvalidCert: z.boolean().optional(),
+  digits: z.number().int().positive().optional(),
+  replace: z.boolean().optional(),
+  timeoutSec: z
+    .number()
+    .positive()
+    .default(DEFAULT_CREDENTIAL_WAIT_SEC)
+    .transform((sec) => Math.min(sec, MAX_CREDENTIAL_WAIT_SEC)),
+})
 const listFindingArgs = z.object({ status: z.string().optional(), severity: z.string().optional() })
 const runArgs = z.object({
   workflowId: z.string().min(1),
@@ -154,6 +181,8 @@ export const TOOL_ACCESS = {
   get_workflow_graph: 'read',
   // Ids, hosts and env key names only; secrets never leave the store.
   list_backends: 'read',
+  // Names, hosts and usernames only; a secret never leaves the vault.
+  list_credentials: 'read',
   upsert_target: 'record',
   add_scope_rule: 'record',
   // Writes one file at a fixed name inside the engagement.
@@ -187,6 +216,10 @@ export const TOOL_ACCESS = {
   browser_drag: 'dangerous',
   browser_emulate: 'dangerous',
   browser_ask_operator: 'dangerous',
+  // Types a vault credential into the page the agent is driving.
+  browser_fill_credential: 'dangerous',
+  // Raises a pop-up asking the operator to type a secret, so only an agent they are watching may.
+  request_credential: 'dangerous',
 } as const satisfies Record<string, ToolAccess>
 
 export type ToolName = keyof typeof TOOL_ACCESS
@@ -224,7 +257,9 @@ export class ProjectToolset {
 
   constructor(private readonly deps: ToolsetDeps) {
     this.browserTools =
-      deps.browsers === undefined ? undefined : new BrowserTools({ ...deps.browsers, project: deps.project })
+      deps.browsers === undefined
+        ? undefined
+        : new BrowserTools({ ...deps.browsers, project: deps.project, ...(deps.vault === undefined ? {} : { vault: deps.vault }) })
   }
 
   private browser(name: BrowserToolName, args: Record<string, unknown>, caller: ToolCaller): Promise<unknown> {
@@ -492,9 +527,54 @@ export class ProjectToolset {
         ]
       }
 
+      case 'list_credentials': {
+        if (this.deps.vault === undefined) return []
+        return this.deps.vault.list(caller.sessionId ?? '').map((c) => ({
+          name: c.name,
+          kind: c.kind,
+          host: c.host,
+          includeSubdomains: c.includeSubdomains,
+          username: c.username,
+          ...(c.kind === 'header' ? { headerName: c.headerName } : {}),
+          sessionOnly: c.sessionOnly,
+        }))
+      }
+
+      case 'request_credential': {
+        const vault = this.deps.vault
+        if (vault === undefined) throw new Error('The credential vault is not available in this session.')
+        const sessionId = caller.sessionId
+        if (sessionId === undefined || sessionId === '') throw new Error('request_credential needs an agent session.')
+        const a = requestCredentialArgs.parse(args)
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), a.timeoutSec * 1000)
+        // A caller that hangs up stops waiting; the pop-up stays for its next call.
+        const signal = caller.signal === undefined ? ctrl.signal : AbortSignal.any([ctrl.signal, caller.signal])
+        try {
+          return await vault.request(
+            sessionId,
+            {
+              name: a.name,
+              kind: a.kind,
+              host: a.host,
+              reason: a.reason,
+              ...(a.username === undefined ? {} : { username: a.username }),
+              ...(a.headerName === undefined ? {} : { headerName: a.headerName }),
+              ...(a.replace === undefined ? {} : { replace: a.replace }),
+              ...(a.includeSubdomains === undefined ? {} : { includeSubdomains: a.includeSubdomains }),
+              ...(a.allowInvalidCert === undefined ? {} : { allowInvalidCert: a.allowInvalidCert }),
+              ...(a.digits === undefined ? {} : { digits: a.digits }),
+            },
+            signal,
+          )
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+
       case 'run_command': {
         const a = runCommandArgs.parse(args)
-        return this.runCommand(a.command, a.backend)
+        return this.runCommand(a.command, a.backend, caller)
       }
 
       case 'browser_open':
@@ -516,6 +596,7 @@ export class ProjectToolset {
       case 'browser_drag':
       case 'browser_emulate':
       case 'browser_ask_operator':
+      case 'browser_fill_credential':
         return this.browser(name, args, caller)
 
       default:
@@ -531,7 +612,17 @@ export class ProjectToolset {
    * by the rpc layer). A hard timeout (SIGTERM→SIGKILL) guarantees the call
    * never hangs.
    */
-  private runCommand(command: string, backend: string | undefined): Promise<RunCommandResult> {
+  /** Send every open browser the current credentials: the vault changed, or a browser changed hands. */
+  syncBrowserCredentials(): void {
+    this.browserTools?.credentials?.syncAll()
+  }
+
+  /** Take known credential values out of a result on its way to the agent. */
+  scrub(text: string): string {
+    return this.deps.vault === undefined ? text : this.deps.vault.scrub(text)
+  }
+
+  private runCommand(command: string, backend: string | undefined, caller: ToolCaller = {}): Promise<RunCommandResult> {
     const { project } = this.deps
     const isLocal = backend === undefined || backend === '' || backend === 'local'
     let profile: BackendProfile | undefined
@@ -547,7 +638,15 @@ export class ProjectToolset {
     return new Promise<RunCommandResult>((resolve) => {
       let child: ChildProcessWithoutNullStreams
       try {
-        child = launcher.launch({ program: 'sh', args: ['-lc', command], cwd: project.root })
+        // Local runs go through the credential proxy like the agent's own shell.
+        // A remote backend cannot reach this machine's loopback, so it gets nothing.
+        const proxyEnv = isLocal ? this.deps.proxyEnv?.(caller.sessionId) : undefined
+        child = launcher.launch({
+          program: 'sh',
+          args: ['-lc', command],
+          cwd: project.root,
+          ...(proxyEnv === undefined ? {} : { env: proxyEnv }),
+        })
       } catch (error) {
         resolve({ stdout: '', stderr: (error as Error).message, exit_code: null, backend: label })
         return

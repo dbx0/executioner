@@ -72,6 +72,8 @@ export class BrowserPage {
     emulation?: { initial: EmulationState; changed: (state: EmulationState) => void },
     /** Rewrite rules a replaced page had, kept the same way. */
     rules?: { initial: Rule[]; changed: (rules: Rule[]) => void },
+    /** Vault credentials a replaced page held. The engine sends changes; this only seeds a new driver. */
+    credentials?: unknown[],
   ) {
     this.view = new WebContentsView({
       webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -120,6 +122,7 @@ export class BrowserPage {
       },
       rules: rules?.initial,
       onRules: (next) => rules?.changed(next),
+      credentials,
     })
 
     const emit = (): void => this.emit()

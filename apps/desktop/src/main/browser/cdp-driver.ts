@@ -1,4 +1,4 @@
-import { STALE_REF, type BrowserAction, type DialogChoice } from '@exe/protocol'
+import { STALE_REF, hostMatch, parseHost, type BrowserAction, type BrowserCredential, type DialogChoice } from '@exe/protocol'
 import { DialogPolicy } from './dialog-policy'
 import { PageLog, type LogEntry } from './page-log'
 import {
@@ -45,6 +45,8 @@ export interface CdpDriverOptions {
   rules?: Rule[] | undefined
   /** Called with the new rules whenever `rewrite` replaces them. */
   onRules?: ((rules: Rule[]) => void) | undefined
+  /** Vault credentials to hold from the start, so they outlive the driver a crashed page replaces. */
+  credentials?: unknown[] | undefined
   /** The user agent a cleared override goes back to; without it, the browser's own with app tokens removed. */
   defaultUserAgent?: string | undefined
 }
@@ -138,6 +140,21 @@ export function bodyWindow(
  * Drives one page over the Chrome DevTools Protocol. Pure of Electron: it only
  * needs something that can `send` commands and subscribe to events.
  */
+/** A credential as the engine sends it; anything else on the wire is dropped. */
+function isBrowserCredential(v: unknown): v is BrowserCredential {
+  if (typeof v !== 'object' || v === null) return false
+  const c = v as Record<string, unknown>
+  return (
+    typeof c.name === 'string' &&
+    (c.kind === 'basic' || c.kind === 'bearer' || c.kind === 'header' || c.kind === 'login' || c.kind === 'code') &&
+    typeof c.host === 'string' &&
+    typeof c.includeSubdomains === 'boolean' &&
+    typeof c.username === 'string' &&
+    typeof c.headerName === 'string' &&
+    typeof c.secret === 'string'
+  )
+}
+
 export class CdpDriver {
   readonly log = new PageLog()
   readonly network = new NetworkLog()
@@ -162,6 +179,14 @@ export class CdpDriver {
   /** Main-world execution context per frame, keyed `${sessionId ?? ''}\0${frameId}`. */
   private readonly mainContexts = new Map<string, number>()
   private defaultUA: string | undefined
+  /** The vault credentials the engine says this browser may use. Held in memory only. */
+  private credentials: BrowserCredential[] = []
+  /** Whether the agent has evaluated script in the current document, which could read a filled field. */
+  private evalUsed = false
+  /** The password field a vault credential was typed into, until the page moves on. */
+  private filled: { backendNodeId: number; sessionId: string | undefined; secret: string } | undefined
+  /** Requests an auth challenge was already answered for, so a rejected credential is not offered forever. */
+  private readonly authAnswered = new Set<string>()
 
   constructor(
     private readonly cdp: Cdp,
@@ -171,6 +196,7 @@ export class CdpDriver {
     this.operatorTimeoutMs = opts.operatorTimeoutMs ?? 30_000
     this.emulationState = { ...opts.emulation }
     this.rules = [...(opts.rules ?? [])]
+    this.credentials = (opts.credentials ?? []).filter(isBrowserCredential)
     // Carried rules keep their ids, so new ones are numbered past them.
     for (const r of this.rules) {
       const n = /^r(\d+)$/.exec(r.id ?? '')
@@ -205,6 +231,9 @@ export class CdpDriver {
       this.frames = new Map()
       this.frameCounter = 0
       if (typeof p.frame?.url === 'string') this.url = p.frame.url
+      // A new document: nothing was evaluated in it, and no filled field survives.
+      this.evalUsed = false
+      this.filled = undefined
     })
     this.subscribe('Target.attachedToTarget', (p, parentSessionId) => {
       const child = this.frameTracker.attach(p.sessionId, p.targetInfo, parentSessionId)
@@ -249,11 +278,12 @@ export class CdpDriver {
     this.subscribe('Network.loadingFinished', (p) => this.network.loadingFinished(p))
     this.subscribe('Network.loadingFailed', (p) => this.network.loadingFailed(p))
     this.subscribe('Fetch.requestPaused', (p, sessionId) => void this.onPaused(p, sessionId))
+    this.subscribe('Fetch.authRequired', (p, sessionId) => void this.onAuthRequired(p, sessionId))
     this.subscribe('Page.javascriptDialogOpening', (p, sessionId) => void this.onDialog(p, sessionId))
     await this.cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
     for (const domain of ['Page', 'Runtime', 'DOM', 'Accessibility', 'Network', 'Log']) await this.cdp.send(`${domain}.enable`)
     try {
-      await this.cdp.send('Fetch.enable', { patterns: this.patterns() })
+      await this.cdp.send('Fetch.enable', this.fetchParams())
     } catch (err) {
       this.log.push({ kind: 'error', text: `Navigations will lack client hints: ${err instanceof Error ? err.message : String(err)}`, url: this.url })
     }
@@ -378,6 +408,8 @@ export class CdpDriver {
         await this.press(String(args.key ?? ''))
         return this.pageInfo()
       case 'eval': {
+        await this.refuseWhileFilled('evaluating script')
+        this.evalUsed = true
         const evaluate = (where: { sessionId?: string; contextId?: number }) =>
           this.cdp.send(
             'Runtime.evaluate',
@@ -407,6 +439,7 @@ export class CdpDriver {
       case 'wait':
         return this.wait(args)
       case 'screenshot': {
+        await this.refuseWhileFilled('taking a screenshot')
         const res = await this.cdp.send('Page.captureScreenshot', {
           format: 'png',
           captureBeyondViewport: args.fullPage === true,
@@ -450,6 +483,11 @@ export class CdpDriver {
       case 'drag':
         await this.drag(args.from, args.to, typeof args.steps === 'number' ? args.steps : 10)
         return this.pageInfo()
+      case 'credentials':
+        await this.setCredentials(args.credentials)
+        return { applied: this.credentials.length }
+      case 'fill_credential':
+        return this.fillCredential(args)
       case 'emulate': {
         await this.queueEmulation(async () => {
           const next = mergeEmulation(this.emulationState, {
@@ -793,7 +831,7 @@ export class CdpDriver {
     try {
       for (const domain of CHILD_DOMAINS) await this.cdp.send(`${domain}.enable`, undefined, sessionId)
       // Its own catch: an iframe without interception still wants the emulation below.
-      await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId).catch(() => undefined)
+      await this.cdp.send('Fetch.enable', this.fetchParams(), sessionId).catch(() => undefined)
       // Always, so the iframe gets the clean default user agent and its client hints too.
       await this.queueEmulation(() => this.applyEmulation(this.emulationState, [sessionId]))
       await this.cdp.send(
@@ -909,7 +947,223 @@ export class CdpDriver {
     return [
       ...this.rules.map((r) => ({ urlPattern: r.urlPattern, requestStage: r.stage === 'response' ? ('Response' as const) : ('Request' as const) })),
       ...HINTED_DOCUMENTS.map((urlPattern) => ({ urlPattern, resourceType: 'Document', requestStage: 'Request' as const })),
+      // Every request to a host a credential is bound to, so its header can be added and its auth challenge answered.
+      ...this.credentialPatterns().map((urlPattern) => ({ urlPattern, requestStage: 'Request' as const })),
     ]
+  }
+
+  /** Interception for this page: the patterns, and auth challenges once a basic credential could answer one. */
+  private fetchParams(): { patterns: ReturnType<CdpDriver['patterns']>; handleAuthRequests?: true } {
+    const answersAuth = this.credentials.some((c) => c.kind === 'basic')
+    return { patterns: this.patterns(), ...(answersAuth ? { handleAuthRequests: true as const } : {}) }
+  }
+
+  /** URL patterns covering the hosts of the credentials that act on requests (a login only fills a form). */
+  private credentialPatterns(): string[] {
+    const out = new Set<string>()
+    for (const c of this.credentials) {
+      if (c.kind === 'login' || c.kind === 'code') continue
+      const bound = parseHost(c.host)
+      if (bound === null) continue
+      const ports = bound.port === null ? ['', ':*'] : [`:${String(bound.port)}`]
+      for (const host of c.includeSubdomains ? [bound.hostname, `*.${bound.hostname}`] : [bound.hostname]) {
+        for (const port of ports) out.add(`*://${host}${port}/*`)
+      }
+    }
+    return [...out]
+  }
+
+  /** The credentials bound to a URL's host, closest binding first. */
+  private credentialsFor(
+    url: string,
+    kinds: readonly BrowserCredential['kind'][],
+    from: readonly BrowserCredential[] = this.credentials,
+  ): BrowserCredential[] {
+    let target: URL
+    try {
+      target = new URL(url)
+    } catch {
+      return []
+    }
+    const port = target.port !== '' ? Number(target.port) : target.protocol === 'https:' || target.protocol === 'wss:' ? 443 : 80
+    return from
+      .filter((c) => kinds.includes(c.kind))
+      .map((c) => ({ c, score: hostMatch(c.host, c.includeSubdomains, target.hostname, port) }))
+      .filter((m) => m.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((m) => m.c)
+  }
+
+  /**
+   * Add the vault's header credentials to a request. A header the page already
+   * sent is left alone, so a page (or an agent) testing another identity keeps it.
+   * Cookies are not set here: they live in the cookie jar (see setCredentials).
+   */
+  private withCredentials(headers: HeaderEntry[], url: string): HeaderEntry[] {
+    const sent = new Set(headers.map((h) => h.name.toLowerCase()))
+    const added: HeaderEntry[] = []
+    for (const c of this.credentialsFor(url, ['basic', 'bearer', 'header'])) {
+      const header =
+        c.kind === 'basic'
+          ? { name: 'Authorization', value: `Basic ${Buffer.from(`${c.username}:${c.secret}`, 'utf8').toString('base64')}` }
+          : c.kind === 'bearer'
+            ? { name: 'Authorization', value: `Bearer ${c.secret}` }
+            : { name: c.headerName, value: c.secret }
+      const slot = header.name.toLowerCase()
+      if (slot === 'cookie' || sent.has(slot)) continue
+      sent.add(slot)
+      added.push(header)
+    }
+    return added.length === 0 ? headers : [...headers, ...added]
+  }
+
+  /** Replace the credentials this browser may use and re-arm interception for their hosts. */
+  private async setCredentials(raw: unknown): Promise<void> {
+    this.credentials = (Array.isArray(raw) ? raw : []).filter(isBrowserCredential)
+    for (const sessionId of [undefined, ...this.frameTracker.list().map((c) => c.sessionId)]) {
+      await this.cdp.send('Fetch.enable', this.fetchParams(), sessionId).catch(() => undefined)
+    }
+    // A Cookie credential goes in the jar, HttpOnly, so the site receives it and page script cannot read it.
+    for (const c of this.credentials) {
+      if (c.kind !== 'header' || c.headerName.toLowerCase() !== 'cookie') continue
+      const bound = parseHost(c.host)
+      if (bound === null) continue
+      for (const pair of c.secret.split(';')) {
+        const eq = pair.indexOf('=')
+        if (eq <= 0) continue
+        await this.cdp
+          .send('Network.setCookie', {
+            name: pair.slice(0, eq).trim(),
+            value: pair.slice(eq + 1).trim(),
+            domain: c.includeSubdomains ? `.${bound.hostname}` : bound.hostname,
+            path: '/',
+            httpOnly: true,
+          })
+          .catch(() => undefined)
+      }
+    }
+  }
+
+  /** Answer an HTTP auth challenge from the vault, once per request; anything else gets the browser's default. */
+  private async onAuthRequired(p: Dyn, sessionId?: string): Promise<void> {
+    const requestId = p?.requestId
+    if (typeof requestId !== 'string') return
+    const challenge = p.authChallenge ?? {}
+    const [cred] =
+      challenge.source === 'Proxy' || this.authAnswered.has(requestId)
+        ? []
+        : this.credentialsFor(String(challenge.origin ?? p.request?.url ?? ''), ['basic'])
+    if (this.authAnswered.size > 1000) this.authAnswered.clear()
+    this.authAnswered.add(requestId)
+    const authChallengeResponse =
+      cred === undefined ? { response: 'Default' } : { response: 'ProvideCredentials', username: cred.username, password: cred.secret }
+    await this.cdp.send('Fetch.continueWithAuth', { requestId, authChallengeResponse }, sessionId).catch(() => undefined)
+  }
+
+  /** Whether the field a credential was typed into still holds it. Forgets the field once it does not. */
+  private async stillFilled(): Promise<boolean> {
+    const filled = this.filled
+    if (filled === undefined) return false
+    try {
+      const node = await this.cdp.send('DOM.resolveNode', { backendNodeId: filled.backendNodeId }, filled.sessionId)
+      const res = await this.cdp.send(
+        'Runtime.callFunctionOn',
+        {
+          objectId: node.object.objectId,
+          functionDeclaration: 'function(s){ return this.isConnected && this.value === s }',
+          arguments: [{ value: filled.secret }],
+          returnByValue: true,
+        },
+        filled.sessionId,
+      )
+      if (res.result?.value === true) return true
+    } catch {
+      // The node is gone, and the value with it.
+    }
+    this.filled = undefined
+    return false
+  }
+
+  private async refuseWhileFilled(doing: string): Promise<void> {
+    if (await this.stillFilled()) {
+      throw new Error(`A vault credential is in a form field on this page. Submit the form or navigate before ${doing}.`)
+    }
+  }
+
+  /** Ask a node about itself, in its own frame. */
+  private async askNode(target: RefTarget, functionDeclaration: string): Promise<unknown> {
+    const node = await this.cdp.send('DOM.resolveNode', { backendNodeId: target.backendNodeId }, target.sessionId)
+    const res = await this.cdp.send(
+      'Runtime.callFunctionOn',
+      { objectId: node.object.objectId, functionDeclaration, returnByValue: true },
+      target.sessionId,
+    )
+    return res.result?.value
+  }
+
+  /**
+   * Type a vault login into a form, here in the host, so the value is never a
+   * tool argument or result. Refused unless the page and the field's own frame
+   * are on the credential's host, the field is a password input, and nothing the
+   * agent ran or rewrote on this page could read what is typed.
+   */
+  private async fillCredential(args: Record<string, unknown>): Promise<unknown> {
+    const cred = args.credential
+    if (!isBrowserCredential(cred)) throw new Error('No credential was given to fill.')
+    // Judged against this one credential, whatever else the browser holds.
+    const onHost = (url: string): boolean => this.credentialsFor(url, [cred.kind], [cred]).length > 0
+    if (!onHost(this.url)) throw new Error(`This page is not on ${cred.host}, the host ${cred.name} is bound to.`)
+    if (this.evalUsed) {
+      throw new Error('Script was evaluated on this page, so a credential cannot be filled here. Navigate to the login page again and fill before evaluating anything.')
+    }
+    if (this.rules.some((r) => r.stage === 'response' || r.body !== undefined)) {
+      throw new Error('A rewrite rule is changing what this page receives or sends, so a credential cannot be filled. Remove the rule first.')
+    }
+    const password = await this.resolveRef(args.passwordRef)
+    const user = args.usernameRef === undefined ? undefined : await this.resolveRef(args.usernameRef)
+    let fieldUrl: unknown
+    let isPassword: unknown
+    try {
+      fieldUrl = await this.askNode(password, 'function(){ return this.ownerDocument.location.href }')
+      // A password goes only into a password input. A one-time code goes into whatever single-line input the form uses for it.
+      isPassword = await this.askNode(
+        password,
+        cred.kind === 'code'
+          ? "function(){ return this.tagName === 'INPUT' && ['text','tel','number','password',''].includes(this.type) && !this.disabled }"
+          : "function(){ return this.tagName === 'INPUT' && this.type === 'password' && !this.disabled }",
+      )
+    } catch {
+      throw new Error(STALE_REF)
+    }
+    if (isPassword !== true) {
+      throw new Error(
+        cred.kind === 'code'
+          ? 'fieldRef must be the text input the code goes in. Take a new snapshot and pass its ref.'
+          : 'passwordRef must be a password input. Take a new snapshot and pass the ref of the password field.',
+      )
+    }
+    if (typeof fieldUrl !== 'string' || !onHost(fieldUrl)) {
+      throw new Error(`The field is in a frame that is not on ${cred.host}, so the credential was not filled.`)
+    }
+    const type = async (target: RefTarget, text: string): Promise<void> => {
+      try {
+        await this.cdp.send('DOM.focus', { backendNodeId: target.backendNodeId }, target.sessionId)
+        await this.callOn(
+          target.backendNodeId,
+          "function(){ this.value=''; this.dispatchEvent(new Event('input',{bubbles:true})) }",
+          undefined,
+          target.sessionId,
+        )
+      } catch {
+        throw new Error(STALE_REF)
+      }
+      await this.cdp.send('Input.insertText', { text })
+    }
+    if (user !== undefined && cred.kind !== 'code') await type(user, cred.username)
+    await type(password, cred.secret)
+    this.filled = { backendNodeId: password.backendNodeId, sessionId: password.sessionId, secret: cred.secret }
+    if (args.submit !== false) await this.press('Enter')
+    return { filled: true, ...(await this.pageInfo()) }
   }
 
   /** The client hints a paused request lacks, which is none unless it is a secure document. */
@@ -927,7 +1181,7 @@ export class CdpDriver {
     const sessions = [undefined, ...this.frameTracker.list().map((c) => c.sessionId)]
     for (const sessionId of sessions) {
       try {
-        await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId)
+        await this.cdp.send('Fetch.enable', this.fetchParams(), sessionId)
       } catch (err) {
         if (sessionId === undefined) throw err
         // An iframe session may already be gone.
@@ -950,7 +1204,9 @@ export class CdpDriver {
       const req = p.request ?? {}
       const sent: HeaderEntry[] = Object.entries(req.headers ?? {}).map(([name, value]) => ({ name, value: String(value) }))
       // Hints go in before any rule, so a rule that sets or removes one still has the last word.
-      const hinted = stage === 'request' ? withClientHints(sent, await this.missingHints(p)) : sent
+      const withHints = stage === 'request' ? withClientHints(sent, await this.missingHints(p)) : sent
+      // Vault credentials go in before any rule too; a header the page set itself is never replaced.
+      const hinted = stage === 'request' ? this.withCredentials(withHints, String(req.url ?? '')) : withHints
       const rule = matchRule(this.rules, { url: String(req.url ?? ''), method: String(req.method ?? 'GET'), stage })
       if (!rule) {
         await this.cdp.send('Fetch.continueRequest', { requestId, ...(hinted.length > sent.length ? { headers: hinted } : {}) }, sessionId)

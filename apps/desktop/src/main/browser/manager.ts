@@ -39,6 +39,8 @@ export class BrowserManager {
   private readonly emulations = new Map<string, EmulationState>()
   /** Rewrite rules per browser, kept for the same reason. */
   private readonly rules = new Map<string, Rule[]>()
+  /** Vault credentials per browser as the engine last sent them, in memory only, for a page that gets replaced. */
+  private readonly credentials = new Map<string, unknown[]>()
   private occluded = false
 
   constructor(
@@ -51,6 +53,10 @@ export class BrowserManager {
     if (call.action === 'close') {
       this.destroy(root, call.browserId)
       return { closed: true }
+    }
+    if (call.action === 'credentials') {
+      const list = Array.isArray(call.args.credentials) ? (call.args.credentials as unknown[]) : []
+      this.credentials.set(key(root, call.browserId), list)
     }
     const page = await this.ensure(root, call.browserId, call)
     return page.driver.run(call.action, call.args)
@@ -100,6 +106,9 @@ export class BrowserManager {
         this.rules.delete(k)
       }
     }
+    for (const k of [...this.credentials.keys()]) {
+      if (k.startsWith(prefix)) this.credentials.delete(k)
+    }
   }
 
   /** Destroys every browser and cancels the ones still being created; used when the window goes. */
@@ -108,6 +117,7 @@ export class BrowserManager {
     this.placements.clear()
     this.emulations.clear()
     this.rules.clear()
+    this.credentials.clear()
   }
 
   private async load(page: BrowserPage, root: string, id: string, url: string): Promise<void> {
@@ -171,6 +181,7 @@ export class BrowserManager {
           else this.rules.set(key(root, id), rules)
         },
       },
+      this.credentials.get(key(root, id)),
     )
     try {
       page.place(this.placements.get(key(root, id)) ?? null)
@@ -201,6 +212,7 @@ export class BrowserManager {
       this.placements.delete(k)
       this.emulations.delete(k)
       this.rules.delete(k)
+      this.credentials.delete(k)
     }
     page?.destroy()
   }

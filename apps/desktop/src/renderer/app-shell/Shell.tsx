@@ -27,6 +27,7 @@ import { WorkflowsView } from '../views/WorkflowsView.js'
 import { ToolsView } from '../views/ToolsView.js'
 import { useBrowserOcclusion } from '../lib/browser-occlusion.js'
 import { useBrowserEvents, useBrowserPageTracking } from '../lib/browser-events.js'
+import { CredentialAsks } from '../components/CredentialAsks.js'
 import { ATTENTION_TOASTER } from '../lib/toast.js'
 import { TerminalsView } from '../views/TerminalsView.js'
 import { ActionsView } from '../views/ActionsView.js'
@@ -290,6 +291,7 @@ export function Shell(): JSX.Element {
         visibleToasts={1}
         className="attention-toaster"
       />
+      <CredentialAsks />
     </TooltipProvider>
   )
 }

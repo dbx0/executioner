@@ -21,6 +21,8 @@ export const BROWSER_ACTIONS = [
   'mouse',
   'drag',
   'emulate',
+  'credentials',
+  'fill_credential',
   'close',
 ] as const
 
@@ -39,6 +41,22 @@ export interface BrowserCall {
   action: BrowserAction
   args: Record<string, unknown>
   agent: boolean
+}
+
+/**
+ * A vault credential as the engine hands it to the desktop's browser driver,
+ * which applies it over CDP: it answers auth challenges, adds headers and types
+ * into login forms. This is the one place a value crosses a process boundary,
+ * over the engine's own authenticated loopback socket; it never goes to an agent.
+ */
+export interface BrowserCredential {
+  name: string
+  kind: 'basic' | 'bearer' | 'header' | 'login' | 'code'
+  host: string
+  includeSubdomains: boolean
+  username: string
+  headerName: string
+  secret: string
 }
 
 export type BrowserReply = { id: string; ok: true; result: unknown } | { id: string; ok: false; error: string }

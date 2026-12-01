@@ -90,6 +90,12 @@ import { teamRoutes } from '../routes/teams.js'
 import { BrowserHostHub } from '../browser/host-hub.js'
 import { BrowserRegistry, busBrowserPublisher } from '../browser/registry.js'
 import { browserRoutes } from '../routes/browsers.js'
+import { credentialRoutes } from '../routes/credentials.js'
+import { CredentialVault } from '../vault/vault.js'
+import { vaultKey } from '../vault/crypto.js'
+import type { CredentialProxy } from '../vault/proxy.js'
+import { isVaultProxyEnabled } from '../vault/config.js'
+import { canonicaliseAsset, evaluateScope, isCanonicalAsset } from '@exe/protocol'
 
 export interface AppOptions {
   project: Project
@@ -112,6 +118,10 @@ export interface AppOptions {
   agentTokens?: AgentTokenRegistry
   /** The embedded browsers and their desktop host. Omitted, the app makes its own. */
   browsers?: { registry: BrowserRegistry; hub: BrowserHostHub }
+  /** The credential vault. Omitted, the app makes one over the project's credentials. */
+  vault?: CredentialVault
+  /** The injecting proxy agent terminals are routed through. Omitted, agents get no proxy. */
+  credentialProxy?: CredentialProxy
 }
 
 /**
@@ -224,9 +234,25 @@ export function createApp(options: AppOptions): EngineApp {
     registry: new BrowserRegistry(busBrowserPublisher(options.bus)),
     hub: new BrowserHostHub(),
   }
+  const vault = options.vault ?? createVault(options.project, options.bus)
+  const credentialProxy = options.credentialProxy
+  /**
+   * The proxy environment for one agent session, with a token that ends with
+   * it. Undefined when there is no proxy or the operator switched it off.
+   */
+  const sessionProxyEnv = (sessionId: string, defer: DeferCleanup): Record<string, string> | undefined => {
+    if (credentialProxy === undefined || !isVaultProxyEnabled()) return undefined
+    const issued = credentialProxy.issue(sessionId)
+    defer(issued.revoke)
+    return credentialProxy.envFor(issued.token)
+  }
+  /** session id → its proxy environment, so that session's run_command calls are routed the same way. */
+  const sessionProxyEnvs = new Map<string, Record<string, string>>()
   const toolsetDeps: ToolsetDeps = {
     project: options.project,
     browsers,
+    vault,
+    proxyEnv: (sessionId) => (sessionId === undefined ? undefined : sessionProxyEnvs.get(sessionId)),
     // Reads the shared executions tables so the assistant can inspect past runs.
     executionStore: mcpStore,
     // Fresh each call so newly-created custom nodes appear in the assistant's
@@ -632,7 +658,16 @@ export function createApp(options: AppOptions): EngineApp {
             // wired in the same spirit as Claude's flag tail: per launch, gated
             // by the wiring toggle.
             const mcpInjection = agentLaunchInjection(adapterName, 'interactive', id, cleanup.defer, options.project.root)
-            const mcpSpawnEnv = mcpInjection?.env
+            // Route the agent's shell through the credential proxy, and let go of
+            // everything the vault holds for this session when the terminal ends.
+            cleanup.defer(() => {
+              sessionProxyEnvs.delete(id)
+              vault.endSession(id)
+            })
+            const proxyEnv = sessionProxyEnv(id, cleanup.defer)
+            if (proxyEnv !== undefined) sessionProxyEnvs.set(id, proxyEnv)
+            const mcpSpawnEnv =
+              proxyEnv === undefined && mcpInjection?.env === undefined ? undefined : { ...proxyEnv, ...mcpInjection?.env }
             if (mcpInjection?.args !== undefined) tail.push(...mcpInjection.args)
             // Agents without a system-prompt flag get the briefing through the
             // context file they read from the launch directory (the engagement
@@ -688,8 +723,8 @@ export function createApp(options: AppOptions): EngineApp {
   // next line on, so refresh the engine's mask list after any successful write.
   api.use('*', async (c, next) => {
     await next()
-    if (c.req.method !== 'GET' && c.res.ok && /^\/api\/(secrets|backends)(\/|$)/.test(c.req.path)) {
-      engineLog.setMasks(collectMasks(options.project))
+    if (c.req.method !== 'GET' && c.res.ok && /^\/api\/(secrets|backends|credentials|credential-asks)(\/|$)/.test(c.req.path)) {
+      engineLog.setMasks([...collectMasks(options.project), ...safeMaskValues(vault)])
     }
   })
   // on_create is fired by the repository wrap above (covers this route + tool
@@ -703,6 +738,7 @@ export function createApp(options: AppOptions): EngineApp {
   api.route('/', backendRoutes(options.project))
   api.route('/', customNodeRoutes(options.project, options.registry))
   api.route('/', secretRoutes(options.project))
+  api.route('/', credentialRoutes(vault))
   api.route('/', agentRoutes())
   api.route('/', agentModelsRoutes())
   api.route(
@@ -814,9 +850,40 @@ export function createApp(options: AppOptions): EngineApp {
   app.route('/api', api)
 
   const toolset = new ProjectToolset(toolsetDeps)
+  // The browser driver holds its own copy of the vault, so the operator's own
+  // browsing is authenticated too. Refresh it when the vault changes, and when
+  // a browser opens or changes hands (a session-only credential follows its owner).
+  options.bus.subscribe((e) => {
+    const vaultChanged = e.type === 'credential' && e.nodeId === 'changed'
+    const browserChanged = e.type === 'browser' && (e.nodeId === 'opened' || e.nodeId === 'owner')
+    if (vaultChanged || browserChanged) toolset.syncBrowserCredentials()
+  })
   app.route('/', mcpRoute(toolset, options.token, agentTokens))
 
   const engineApp = app as EngineApp
   engineApp.scheduler = scheduler
   return engineApp
+}
+
+/** The vault over an engagement's credentials, with the scope verdict the pop-up shows beside a host. */
+export function createVault(project: Project, bus?: EventBus): CredentialVault {
+  return new CredentialVault({
+    repo: project.credentials,
+    key: vaultKey,
+    ...(bus === undefined ? {} : { bus }),
+    scopeOf: (host) => {
+      const asset = canonicaliseAsset({ kind: 'url', value: `https://${host}/` })
+      if (!isCanonicalAsset(asset)) return undefined
+      return evaluateScope(asset, project.scopeRules.all()).status
+    },
+  })
+}
+
+/** The vault's values for the log masks. A vault that cannot be opened masks nothing rather than failing the request. */
+export function safeMaskValues(vault: CredentialVault): string[] {
+  try {
+    return vault.maskValues()
+  } catch {
+    return []
+  }
 }
