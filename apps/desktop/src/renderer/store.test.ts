@@ -69,6 +69,12 @@ describe('handleAgentEvent — agent + sub-agent lifecycle', () => {
     expect(useApp.getState().sessions[0]?.title).toBe('Enumerate subdomains of example.com')
   })
 
+  it('leaves paste markup out of the title', () => {
+    const { handleAgentEvent } = useApp.getState()
+    handleAgentEvent('s1', 'UserPromptSubmit', { prompt: '<pasted_content id="1939">\nQuero testar o cofre\n</pasted_content id="1939">' })
+    expect(useApp.getState().sessions[0]?.title).toBe('Quero testar o cofre')
+  })
+
   it('keeps a sub-agent working through the launch/interim and only the terminal stop marks it done, then ages it out', () => {
     const { handleAgentEvent } = useApp.getState()
     handleAgentEvent('s1', 'subagent-start', { id: 'tu_1', description: 'recon' })

@@ -115,7 +115,9 @@ export function createAgentsSlice(ctx: SliceCtx): Pick<AppState, 'refreshAgents'
 
         // Give the agent a real title from its first prompt (instead of "claude 1").
         if (event === 'UserPromptSubmit') {
+          // A pasted prompt arrives wrapped in markup (`<pasted_content id="…">`); a title is the words, not the wrapper.
           const prompt = String((payload as { prompt?: unknown }).prompt ?? '')
+            .replace(/<[\\/]?[a-z_][\w-]*(?:\s[^<>]*)?>/gi, ' ')
             .replace(/\s+/g, ' ')
             .trim()
           if (prompt !== '') {

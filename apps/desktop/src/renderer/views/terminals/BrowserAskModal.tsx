@@ -35,11 +35,9 @@ export function BrowserAskModal({
     <Dialog onClose={onClose} label="Agent needs you in the browser">
       <DialogHeader
         icon={<MessageCircleQuestion className="size-4 shrink-0 text-attention" strokeWidth={1.75} />}
-        title={
-          <>
-            <span className="text-attention">{who}</span> needs you in the browser
-          </>
-        }
+        // The agent's name is its first prompt, which reads badly as the subject of a title, so it sits below.
+        title="An agent needs you in the browser"
+        description={who}
       />
       <DialogBody>
         <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground">{message}</p>
