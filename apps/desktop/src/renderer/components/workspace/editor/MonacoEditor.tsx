@@ -8,10 +8,18 @@ import { editorTheme } from './monaco-theme.js'
 import { syncContentOnMount, syncContentUpdate } from './monaco-content-sync.js'
 import { installViewStateTracking, restoreViewState, snapshotViewState } from './view-state-cache.js'
 import { disposeClosedEditorTabs, registerEditorTabDisposer } from './tab-disposal.js'
+import { onLineReveal, takeLineReveal } from './line-reveal.js'
 
 // Hand the store a disposer now that Monaco is loaded here. Keeps the tabs
 // slice free of any Monaco import (see registerEditorTabDisposer).
 registerEditorTabDisposer((closed) => disposeClosedEditorTabs(monaco, closed))
+
+/** Put the cursor on a line and bring it to the middle of the view. */
+function revealLine(editorInstance: editor.IStandaloneCodeEditor, line: number): void {
+  editorInstance.setPosition({ lineNumber: line, column: 1 })
+  editorInstance.revealLineInCenter(line)
+  editorInstance.focus()
+}
 
 export interface MonacoEditorProps {
   /** The file-tab id, used as the view-state cache key. */
@@ -81,8 +89,23 @@ export function MonacoEditor({
       editorInstance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
         onSaveRef.current()
       })
+      // A search hit opened this file: go to its line, over the restored position.
+      const line = takeLineReveal(filePath)
+      if (line !== null) revealLine(editorInstance, line)
     },
-    [fileId],
+    [fileId, filePath],
+  )
+
+  // The same, for a file that was already open when the hit was clicked.
+  useEffect(
+    () =>
+      onLineReveal((path) => {
+        const editorInstance = editorRef.current
+        if (path !== filePath || editorInstance === null) return
+        const line = takeLineReveal(filePath)
+        if (line !== null) revealLine(editorInstance, line)
+      }),
+    [filePath],
   )
 
   // External content changes, for a tab that stayed mounted.

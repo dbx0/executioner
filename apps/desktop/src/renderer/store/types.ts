@@ -416,6 +416,14 @@ export interface AppState {
   clearDiskBaseline: (id: string) => void
   setExternalMutation: (id: string, mutation: ExternalMutation | null) => void
   closeFile: (id: string) => void
+  /**
+   * Follow a rename or move on disk: every open tab on `from`, or on a file
+   * under it when it is a folder, now points at the same place under `to`.
+   * Unsaved edits stay with their tab.
+   */
+  retargetFiles: (from: string, to: string) => void
+  /** Close every tab on `path`, or on a file under it when it is a folder (it was deleted). */
+  closeFilesUnder: (path: string) => void
 
   /** Open a browser as a pane; with `into` it fills that empty pane of the active layout. */
   openBrowser: (opts?: { into?: string; url?: string }) => Promise<void>

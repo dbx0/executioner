@@ -462,3 +462,37 @@ describe('scope-run progress routing', () => {
     expect(useApp.getState().scopeRuns['run-x']?.bubbles[0]?.message).toBe('hi')
   })
 })
+
+describe('file tabs follow the explorer', () => {
+  beforeEach(() => {
+    seed()
+  })
+
+  it('retargets open tabs when a file or its folder is renamed, keeping their drafts', () => {
+    const { openFile, setEditorDraft } = useApp.getState()
+    openFile('recon/hosts.txt', 'hosts.txt')
+    openFile('notes.md', 'notes.md')
+    const hosts = useApp.getState().files.find((f) => f.path === 'recon/hosts.txt') as FileTab
+    setEditorDraft(hosts.id, 'unsaved')
+
+    useApp.getState().retargetFiles('recon', 'loot')
+
+    const files = useApp.getState().files
+    expect(files.map((f) => f.path).sort()).toEqual(['loot/hosts.txt', 'notes.md'])
+    expect(files.find((f) => f.id === hosts.id)?.name).toBe('hosts.txt')
+    expect(useApp.getState().editorDrafts[hosts.id]).toBe('unsaved')
+
+    useApp.getState().retargetFiles('notes.md', 'report.md')
+    expect(useApp.getState().files.find((f) => f.path === 'report.md')?.name).toBe('report.md')
+  })
+
+  it('closes the tabs of a deleted folder and leaves lookalike paths open', () => {
+    const { openFile } = useApp.getState()
+    openFile('recon/hosts.txt', 'hosts.txt')
+    openFile('recon-old/hosts.txt', 'hosts.txt')
+
+    useApp.getState().closeFilesUnder('recon')
+
+    expect(useApp.getState().files.map((f) => f.path)).toEqual(['recon-old/hosts.txt'])
+  })
+})

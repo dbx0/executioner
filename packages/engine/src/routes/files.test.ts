@@ -258,4 +258,81 @@ describe('files routes', () => {
     expect(afterBody.mtimeMs).toBe(body.mtimeMs)
     expect(afterBody.size).toBe(body.size)
   })
+  const post = (url: string, body: unknown): Promise<Response> =>
+    Promise.resolve(
+      app.request(url, {
+        method: 'POST',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    )
+
+  it('creates a new file but refuses to overwrite one when asked to create', async () => {
+    const put = (content: string): Promise<Response> =>
+      Promise.resolve(
+        app.request('/api/files', {
+          method: 'PUT',
+          headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ path: 'fresh.txt', content, create: true }),
+        }),
+      )
+    expect((await put('one')).status).toBe(200)
+    expect((await put('two')).status).toBe(409)
+    expect(readFileSync(join(root, 'fresh.txt'), 'utf8')).toBe('one')
+  })
+
+  it('creates a folder, and refuses an existing name or a missing parent', async () => {
+    expect((await post('/api/files/mkdir', { path: 'loot' })).status).toBe(200)
+    expect(existsSync(join(root, 'loot'))).toBe(true)
+    expect((await post('/api/files/mkdir', { path: 'loot' })).status).toBe(409)
+    expect((await post('/api/files/mkdir', { path: 'a/b/c' })).status).toBe(400)
+    expect((await post('/api/files/mkdir', { path: '../outside' })).status).toBe(400)
+  })
+
+  it('renames and moves without replacing what is at the destination', async () => {
+    writeFileSync(join(root, 'a.txt'), 'A')
+    writeFileSync(join(root, 'b.txt'), 'B')
+    mkdirSync(join(root, 'sub'))
+
+    expect((await post('/api/files/move', { from: 'a.txt', to: 'b.txt' })).status).toBe(409)
+    expect(readFileSync(join(root, 'b.txt'), 'utf8')).toBe('B')
+
+    expect((await post('/api/files/move', { from: 'a.txt', to: 'sub/c.txt' })).status).toBe(200)
+    expect(existsSync(join(root, 'a.txt'))).toBe(false)
+    expect(readFileSync(join(root, 'sub', 'c.txt'), 'utf8')).toBe('A')
+
+    expect((await post('/api/files/move', { from: 'missing.txt', to: 'x.txt' })).status).toBe(404)
+    expect((await post('/api/files/move', { from: 'sub', to: 'sub/inner' })).status).toBe(400)
+    expect((await post('/api/files/move', { from: 'b.txt', to: '../b.txt' })).status).toBe(400)
+  })
+
+  it('copies a folder with its contents', async () => {
+    mkdirSync(join(root, 'sub'))
+    writeFileSync(join(root, 'sub', 'n.txt'), 'N')
+    expect((await post('/api/files/copy', { from: 'sub', to: 'sub copy' })).status).toBe(200)
+    expect(readFileSync(join(root, 'sub copy', 'n.txt'), 'utf8')).toBe('N')
+    expect(readFileSync(join(root, 'sub', 'n.txt'), 'utf8')).toBe('N')
+    expect((await post('/api/files/copy', { from: 'sub', to: 'sub copy' })).status).toBe(409)
+  })
+
+  it('searches by name and by content, without following symlinks', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'exe-outside-'))
+    try {
+      writeFileSync(join(outside, 'secret.txt'), 'needle outside')
+      mkdirSync(join(root, 'recon'))
+      writeFileSync(join(root, 'recon', 'Hosts.txt'), 'alpha\nthe Needle is here\n')
+      writeFileSync(join(root, 'blob.bin'), Buffer.from([0, 1, 2, 110, 101, 101, 100, 108, 101]))
+      symlinkSync(join(outside, 'secret.txt'), join(root, 'link.txt'))
+
+      const byName = await app.request('/api/files/search?q=hosts', { headers: auth })
+      const names = (await byName.json()) as { names: Array<{ path: string; type: string }> }
+      expect(names.names).toEqual([{ path: 'recon/Hosts.txt', type: 'file' }])
+
+      const byContent = await app.request('/api/files/search?q=needle&kind=content', { headers: auth })
+      const body = (await byContent.json()) as { matches: Array<{ path: string; line: number; text: string }> }
+      expect(body.matches).toEqual([{ path: 'recon/Hosts.txt', line: 2, text: 'the Needle is here' }])
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
 })

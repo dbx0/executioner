@@ -6,7 +6,7 @@ import { activateItem, bulkCloseTargets, dropItem, healLayouts, layoutOf, placeI
 import { disposeClosedEditorTabsIfRegistered } from '../../components/workspace/editor/tab-disposal.js'
 
 /** The unified workspace tab strip: file tabs, selection, rename, pin/color, bulk close. */
-export function createTabsSlice(ctx: SliceCtx): Pick<AppState, 'openFile' | 'promoteFileTab' | 'setFileDirty' | 'closeFile' | 'setActiveTab' | 'renameTab' | 'toggleTabPin' | 'setTabColor' | 'requestTabRename' | 'clearTabRename' | 'closeOtherTabs' | 'closeTabsToRight' | 'closeTabsToLeft'> {
+export function createTabsSlice(ctx: SliceCtx): Pick<AppState, 'openFile' | 'promoteFileTab' | 'setFileDirty' | 'closeFile' | 'retargetFiles' | 'closeFilesUnder' | 'setActiveTab' | 'renameTab' | 'toggleTabPin' | 'setTabColor' | 'requestTabRename' | 'clearTabRename' | 'closeOtherTabs' | 'closeTabsToRight' | 'closeTabsToLeft'> {
   const { set, get, patchActive, persistSessions, persistFiles, persistTabMeta, persistEditorState } =
     ctx
 
@@ -89,6 +89,32 @@ export function createTabsSlice(ctx: SliceCtx): Pick<AppState, 'openFile' | 'pro
       persistFiles(get().activeRoot)
       persistTabMeta(get().activeRoot)
       persistEditorState(get().activeRoot)
+    },
+
+    retargetFiles: (from, to) => {
+      const under = (p: string): boolean => p === from || p.startsWith(`${from}/`)
+      const moved = get().files.filter((f) => under(f.path))
+      if (moved.length === 0) return
+      patchActive((e) => {
+        const files = e.files.map((f) => {
+          if (!under(f.path)) return f
+          const path = to + f.path.slice(from.length)
+          return { ...f, path, name: path.split('/').pop() ?? path }
+        })
+        return { ...e, files }
+      })
+      // The Monaco model is keyed by path, so the old one is now an orphan. The
+      // buffer lives in `editorDrafts` by tab id and carries over untouched.
+      // Deferred a tick: the editor still showing the old path has to unmount
+      // before its model goes.
+      const orphans = moved.map((f) => ({ id: f.id, path: f.path }))
+      setTimeout(() => disposeClosedEditorTabsIfRegistered(orphans), 0)
+      persistFiles(get().activeRoot)
+    },
+
+    closeFilesUnder: (path) => {
+      const doomed = get().files.filter((f) => f.path === path || f.path.startsWith(`${path}/`))
+      for (const f of doomed) get().closeFile(f.id)
     },
 
     setActiveTab: (tab) => patchActive((e) => relayout(e, (x) => activateItem(x, tab))),

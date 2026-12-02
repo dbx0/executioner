@@ -29,6 +29,7 @@ import { BrowserHostClient } from './browser/host-client.js'
 import { BrowserManager, type DialogInfo } from './browser/manager.js'
 import { EngineSupervisor, type EngineConnection } from './engine-supervisor.js'
 import { CloseGuard } from './close-guard.js'
+import { engagementEntry } from './file-ops.js'
 import { editMenuTemplate } from './edit-menu.js'
 import { coalesced } from './logging/coalesce.js'
 import { buildExport, type ExportRequest } from './logging/export.js'
@@ -646,6 +647,23 @@ handle('clipboard-read-text', () => clipboard.readText())
 handle('clipboard-write-text', (text: unknown) => {
   if (typeof text !== 'string') throw new Error('clipboard-write-text: expected a string')
   return clipboard.writeText(text)
+})
+
+// Explorer actions only Electron can do. Both name an engagement this app is
+// serving and a path inside it; anything else is refused. The engine does every
+// other file operation over HTTP.
+function explorerEntry(req: unknown, allowRoot: boolean): string {
+  const { root, path: rel } = (req ?? {}) as { root?: unknown; path?: unknown }
+  if (typeof root !== 'string' || typeof rel !== 'string') throw new Error('expected a root and a path')
+  const served = canonicalRoot(root)
+  const abs = served === undefined ? null : engagementEntry(served, rel, allowRoot)
+  if (abs === null) throw new Error('refused: not inside an open engagement')
+  return abs
+}
+// Deleting goes to the system trash, so a wrong click on evidence is recoverable.
+handle('file-trash', (req: unknown) => shell.trashItem(explorerEntry(req, false)))
+handle('file-reveal', (req: unknown) => {
+  shell.showItemInFolder(explorerEntry(req, true))
 })
 
 // Minimize, maximize and close for the frameless window on Windows and Linux,

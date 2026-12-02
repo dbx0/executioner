@@ -48,6 +48,10 @@ declare global {
        *  hand. Served by the main process, hence asynchronous. */
       clipboardRead(): Promise<string>
       clipboardWrite(text: string): Promise<void>
+      /** Move a file or folder of an engagement to the system trash. */
+      trashFile(req: { root: string; path: string }): Promise<void>
+      /** Show a file or folder of an engagement in the system file manager. */
+      revealFile(req: { root: string; path: string }): Promise<void>
       /** Embedded browser. Main owns the native views; this reports where a pane
        *  sits (null = not on screen), hides them under overlays, drives the address
        *  bar and delivers each page's state. */

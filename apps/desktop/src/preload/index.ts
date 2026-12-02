@@ -122,6 +122,10 @@ contextBridge.exposeInMainWorld('executioner', {
   // over IPC and resolve asynchronously.
   clipboardRead: (): Promise<string> => ipcRenderer.invoke('clipboard-read-text') as Promise<string>,
   clipboardWrite: (text: string): Promise<void> => ipcRenderer.invoke('clipboard-write-text', text) as Promise<void>,
+  // Explorer: the two file actions that need the desktop, not the engine. Both
+  // take an engagement root and a path relative to it.
+  trashFile: (req: { root: string; path: string }): Promise<void> => ipcRenderer.invoke('file-trash', req) as Promise<void>,
+  revealFile: (req: { root: string; path: string }): Promise<void> => ipcRenderer.invoke('file-reveal', req) as Promise<void>,
   // Window controls for the frameless window on Windows and Linux, where no
   // native buttons are drawn over the renderer's titlebar.
   platform: process.platform,
