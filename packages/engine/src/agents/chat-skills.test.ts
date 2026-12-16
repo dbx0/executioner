@@ -21,6 +21,7 @@ beforeEach(() => {
   mkdirSync(join(home, '.claude'), { recursive: true })
   vi.stubEnv('CLAUDE_CONFIG_DIR', undefined)
   vi.stubEnv('CODEX_HOME', undefined)
+  vi.stubEnv('NOTHOLY_HOME', undefined)
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -39,6 +40,12 @@ describe('chatSkills', () => {
     expect(names('claude')).toEqual(['claude-one', 'project'])
     expect(names('codex')).toEqual(['linked', 'project'])
     expect(names('antigravity')).toEqual(['project'])
+  })
+
+  it('finds the skills installed for notholy', () => {
+    skill(join(home, '.notholy', 'skills', 'n'), 'own')
+    skill(join(home, '.agents', 'skills', 's'), 'shared')
+    expect(names('notholy')).toEqual(['own', 'shared'])
   })
 
   it('names the skills of enabled Claude plugins the way Claude does', () => {

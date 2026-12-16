@@ -9,7 +9,7 @@ const read = (agent: string, turnId: string, lines: unknown[]): ChatAgentEvent[]
 }
 
 it('offers chat for the agents with structured output only', () => {
-  expect(Object.keys(agentAdapters).filter((a) => chatDriverFor(a) !== undefined)).toEqual(['claude', 'codex', 'opencode', 'gemini', 'antigravity'])
+  expect(Object.keys(agentAdapters).filter((a) => chatDriverFor(a) !== undefined)).toEqual(['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'notholy'])
   expect(chatDriverFor('constructor')).toBeUndefined()
 })
 
@@ -33,6 +33,10 @@ describe('codex chat parser', () => {
       { type: 'tool-end', id: 't1-item_1', output: 'No such file\n', error: 'Exit code 1' },
       { type: 'message-delta', id: 't1-item_2', text: 'plum' },
     ])
+  })
+
+  it('reads notholy, which prints the same events', () => {
+    expect(read('notholy', 't1', turn)).toEqual(read('codex', 't1', turn))
   })
 
   it('keeps ids apart between turns, which codex restarts at item_0', () => {

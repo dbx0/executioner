@@ -60,7 +60,7 @@ async function post(body: unknown): Promise<{ id: string; mode?: string }> {
 }
 
 describe('POST /terminals with mode chat', () => {
-  it.each(['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'claude-team', 'opencode-team:x'])('opens a chat for %s without spawning a pty or holding a token', async (agent) => {
+  it.each(['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'notholy', 'claude-team', 'opencode-team:x'])('opens a chat for %s without spawning a pty or holding a token', async (agent) => {
     const out = await post({ agent, mode: 'chat' })
     expect(out.mode).toBe('chat')
     expect(chatSessions.has(out.id)).toBe(true)

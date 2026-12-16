@@ -8,6 +8,7 @@ import { CodexLogo } from './brand/CodexLogo.js'
 import { CursorLogo } from './brand/CursorLogo.js'
 import { GeminiLogo } from './brand/GeminiLogo.js'
 import { HermesLogo } from './brand/HermesLogo.js'
+import { NotHolyLogo } from './brand/NotHolyLogo.js'
 import { OpenCodeLogo } from './brand/OpenCodeLogo.js'
 import { TeamIcon } from './brand/TeamIcon.js'
 import { savedAgentsApi, type SavedAgent } from '../api/saved-agents.js'
@@ -32,6 +33,7 @@ export const ALL_AGENT_ROWS: { id: string; label: string; Icon: (p: { className?
   { id: 'antigravity', label: 'Antigravity', Icon: AntigravityLogo },
   { id: 'cursor', label: 'Cursor', Icon: CursorLogo },
   { id: 'hermes', label: 'Hermes', Icon: HermesLogo },
+  { id: 'notholy', label: 'NotHoly', Icon: NotHolyLogo },
 ]
 
 /**

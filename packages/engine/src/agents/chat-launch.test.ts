@@ -13,7 +13,7 @@ const PROMPT = '--version'
 const claude = { mcpConfig: '/tmp/mcp.json', briefing: 'brief' }
 
 describe('chatLaunch', () => {
-  it.each(['claude', 'codex', 'opencode'])('never lets %s read the prompt as a flag', (agent) => {
+  it.each(['claude', 'codex', 'opencode', 'notholy'])('never lets %s read the prompt as a flag', (agent) => {
     const { argv } = chatLaunch(agent, PROMPT, { defer, claude })
     expect(argv.slice(-2)).toEqual(['--', PROMPT])
   })
@@ -25,6 +25,13 @@ describe('chatLaunch', () => {
     expect(argv('codex').slice(-3)).toEqual(['--', 'r1', 'go'])
     expect(argv('opencode').join(' ')).toContain('--session r1')
     expect(argv('gemini').join(' ')).toContain('--resume r1')
+  })
+
+  it('gives notholy the codex launch, under its own binary', () => {
+    const options = { defer, resume: 'r1', model: 'm', effort: 'high', mcp: { args: ['--project-flag'] } }
+    const [binary, ...args] = chatLaunch('notholy', 'go', options).argv
+    expect(binary).toBe('notholy')
+    expect(args).toEqual(chatLaunch('codex', 'go', options).argv.slice(1))
   })
 
   it('keeps the headless restrictions', () => {
@@ -63,7 +70,7 @@ describe('chatLaunch', () => {
   })
 
   it('passes the picked model to each agent', () => {
-    for (const agent of ['claude', 'codex', 'opencode', 'gemini', 'antigravity']) {
+    for (const agent of ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'notholy']) {
       const { argv } = chatLaunch(agent, 'go', { defer, claude, model: 'p/m' })
       expect(argv[argv.indexOf('--model') + 1]).toBe('p/m')
       expect(chatLaunch(agent, 'go', { defer, claude }).argv).not.toContain('--model')

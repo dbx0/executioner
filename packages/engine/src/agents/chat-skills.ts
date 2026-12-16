@@ -63,6 +63,7 @@ export function chatSkills(cli: string, root: string, home: string = homedir()):
   const own: Record<string, () => ChatSkill[]> = {
     claude: () => [...skillsIn(join(claudeDir, 'skills'), true), ...claudePluginSkills(claudeDir)],
     codex: () => [...skillsIn(join(process.env.CODEX_HOME ?? join(home, '.codex'), 'skills'), false), ...skillsIn(shared, false)],
+    notholy: () => [...skillsIn(join(process.env.NOTHOLY_HOME ?? join(home, '.notholy'), 'skills'), false), ...skillsIn(shared, false)],
     opencode: () => [...skillsIn(join(home, '.config', 'opencode', 'skills'), false), ...skillsIn(shared, false)],
     gemini: () => [...skillsIn(join(home, '.gemini', 'skills'), false), ...skillsIn(shared, false)],
   }

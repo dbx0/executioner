@@ -44,7 +44,7 @@ function readJson(path: string): WorkspaceConfig {
 
 describe('isMcpInjectableAgent', () => {
   it('is true for agents this module can inject, false otherwise', () => {
-    for (const agent of ['opencode', 'codex', 'gemini', 'antigravity', 'cursor']) expect(isMcpInjectableAgent(agent)).toBe(true)
+    for (const agent of ['opencode', 'codex', 'gemini', 'antigravity', 'cursor', 'notholy']) expect(isMcpInjectableAgent(agent)).toBe(true)
     // claude has its own path; hermes has no way to take an MCP server per launch.
     expect(isMcpInjectableAgent('claude')).toBe(false)
     expect(isMcpInjectableAgent('hermes')).toBe(false)
@@ -58,6 +58,13 @@ describe('isMcpInjectableAgent', () => {
 })
 
 describe('buildAgentMcpInjection', () => {
+  it('gives notholy the codex flags, the token only in its env', () => {
+    const input = { mcp: { port: 5123, token: 'tok-abc', tools: ['list_targets' as const] }, headless: true }
+    const injection = buildAgentMcpInjection('notholy', input)
+    expect(injection).toEqual(buildAgentMcpInjection('codex', input))
+    expect(injection?.args?.join(' ')).not.toContain('tok-abc')
+  })
+
   it('wires the project MCP into opencode via OPENCODE_CONFIG_CONTENT', () => {
     const injection = buildAgentMcpInjection('opencode', { mcp: { port: 5123, token: 'tok-abc' } })
     const content = injection?.env?.OPENCODE_CONFIG_CONTENT

@@ -97,7 +97,7 @@ describe('runnableChoices', () => {
 
   it('offers every CLI until the installed check has answered', () => {
     expect(runnableChoices({ installed: null, saved: [], teams: [] }).map((c) => c.agent)).toEqual([
-      'claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes',
+      'claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes', 'notholy',
     ])
   })
 

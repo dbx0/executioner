@@ -42,10 +42,10 @@ function createParser(turnId: string): ChatLineParser {
       return resumeId === undefined ? [] : [{ type: 'session', resumeId }]
     }
     if (event.type === 'turn.failed') {
-      return [{ type: 'failure', message: asString(asObject(event.error)?.message) ?? 'Codex reported an error' }]
+      return [{ type: 'failure', message: asString(asObject(event.error)?.message) ?? 'The agent reported an error' }]
     }
     if (event.type === 'error') {
-      return [{ type: 'failure', message: asString(event.message) ?? 'Codex reported an error' }]
+      return [{ type: 'failure', message: asString(event.message) ?? 'The agent reported an error' }]
     }
     const item = asObject(event.item)
     if (item === undefined || (event.type !== 'item.started' && event.type !== 'item.completed')) return []

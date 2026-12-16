@@ -107,6 +107,18 @@ export const agentAdapters: Record<string, AgentAdapter> = {
           ? ['hermes', '--tui']
           : ['hermes', 'chat', `--query=${prompt}`, '--tui'],
   },
+  notholy: {
+    // The NotHoly CLI takes codex's subcommands: `exec` is the one-shot run and
+    // `resume <id>` reopens a session.
+    buildArgv: ({ prompt, headless, resume }) =>
+      headless
+        ? ['notholy', 'exec', prompt]
+        : resume !== undefined && resume !== ''
+          ? ['notholy', 'resume', resume]
+          : prompt === ''
+            ? ['notholy']
+            : ['notholy', prompt],
+  },
 }
 
 const FENCE = /```json\s*([\s\S]*?)```/g

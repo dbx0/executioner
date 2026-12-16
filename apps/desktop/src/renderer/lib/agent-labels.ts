@@ -7,4 +7,5 @@ export const AGENT_LABELS: Record<string, string> = {
   antigravity: 'Antigravity',
   cursor: 'Cursor',
   hermes: 'Hermes',
+  notholy: 'NotHoly',
 }

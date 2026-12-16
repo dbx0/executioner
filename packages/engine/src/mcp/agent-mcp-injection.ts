@@ -7,7 +7,7 @@
  * (`writeAgentMcpConfig` + `--mcp-config`). This map covers the *other* agents:
  *
  * - opencode: inline config JSON in an env var.
- * - codex: `-c mcp_servers.project.*` flags, the token read from an env var.
+ * - codex and notholy: `-c mcp_servers.project.*` flags, the token read from an env var.
  * - gemini and cursor: a `project` entry merged into the launch directory's
  *   workspace config (`.gemini/settings.json`, `.cursor/mcp.json`). Both CLIs
  *   expand an env var reference in a header, so the file names the token's
@@ -48,7 +48,7 @@ const STDIO_BRIDGE = fileURLToPath(new URL('./stdio-bridge.js', import.meta.url)
  * which agent cards show a "Project MCP" toggle. Kept in sync with the cases in
  * `buildAgentMcpInjection` (asserted by its tests).
  */
-export const MCP_INJECTABLE_AGENTS: readonly string[] = ['opencode', 'codex', 'gemini', 'antigravity', 'cursor']
+export const MCP_INJECTABLE_AGENTS: readonly string[] = ['opencode', 'codex', 'gemini', 'antigravity', 'cursor', 'notholy']
 
 /** True when `buildAgentMcpInjection` can wire the project MCP into `agent`. */
 export function isMcpInjectableAgent(agent: string): boolean {
@@ -110,14 +110,14 @@ export function buildAgentMcpInjection(
     cwd?: string
   },
 ): McpInjection | undefined {
-  if (agent === 'codex' || agent === 'gemini' || agent === 'antigravity' || agent === 'cursor') {
+  if (agent === 'codex' || agent === 'gemini' || agent === 'antigravity' || agent === 'cursor' || agent === 'notholy') {
     if (input.mcp === undefined) return undefined
     const url = projectMcpUrl(input.mcp.port)
     const allowed = input.mcp.tools
     const { timeoutSec } = input.mcp
     const env: Record<string, string> = { [MCP_TOKEN_ENV]: input.mcp.token }
     const tools = allowed ?? (Object.keys(TOOL_ACCESS) as ToolName[])
-    if (agent === 'codex') {
+    if (agent === 'codex' || agent === 'notholy') {
       // `-c` values are TOML; a JSON string or string array is valid TOML too.
       const args = ['-c', `mcp_servers.project.url=${JSON.stringify(url)}`, '-c', `mcp_servers.project.bearer_token_env_var="${MCP_TOKEN_ENV}"`]
       if (timeoutSec !== undefined) args.push('-c', `mcp_servers.project.tool_timeout_sec=${timeoutSec}`)

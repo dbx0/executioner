@@ -17,8 +17,16 @@ describe('agentAdapters', () => {
 
   it('exposes an adapter per supported agent', () => {
     expect(Object.keys(agentAdapters).sort()).toEqual(
-      ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes'].sort()
+      ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes', 'notholy'].sort()
     )
+  })
+
+  it('builds notholy argv (interactive, headless, resume, empty)', () => {
+    const a = agentAdapters.notholy!
+    expect(a.buildArgv({ prompt: 'scan', headless: false })).toEqual(['notholy', 'scan'])
+    expect(a.buildArgv({ prompt: 'scan', headless: true })).toEqual(['notholy', 'exec', 'scan'])
+    expect(a.buildArgv({ prompt: '', headless: false, resume: 'n-1' })).toEqual(['notholy', 'resume', 'n-1'])
+    expect(a.buildArgv({ prompt: '', headless: false })).toEqual(['notholy'])
   })
 
   it('builds opencode argv (interactive, headless, resume, empty)', () => {

@@ -46,6 +46,10 @@ describe('agent-models', () => {
       models: [{ id: 'a', label: 'A', efforts: ['low', 'high'] }, { id: 'b', label: 'B', efforts: [] }],
       defaultEfforts: ['low', 'high'],
     })
+    const asked: string[] = []
+    const probe: ModelProbe = (program, args) => (asked.push([program, ...args].join(' ')), Promise.resolve(JSON.stringify({ models })))
+    expect((await listAgentModels('notholy', probe)).models.map((m) => m.id)).toEqual(['a', 'b'])
+    expect(asked).toEqual(['notholy debug models'])
     expect(await listAgentModels('codex', answer('not json'))).toMatchObject({ models: [], source: 'none' })
   })
 

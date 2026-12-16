@@ -9,6 +9,7 @@ describe('contextFileForAgent', () => {
     expect(contextFileForAgent('codex')).toBe('AGENTS.md')
     expect(contextFileForAgent('cursor')).toBe('AGENTS.md')
     expect(contextFileForAgent('hermes')).toBe('AGENTS.md')
+    expect(contextFileForAgent('notholy')).toBe('AGENTS.md')
     expect(contextFileForAgent('gemini')).toBe('GEMINI.md')
   })
 
