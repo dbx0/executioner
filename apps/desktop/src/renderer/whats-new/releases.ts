@@ -12,6 +12,35 @@ import tourClip from '../assets/whats-new/0.0.9.webm'
  */
 export const RELEASES: Release[] = [
   {
+    version: '0.0.12',
+    title: 'Talk to your agents in a chat',
+    summary:
+      'Agent sessions can now open as a chat instead of a terminal. The agent has the same access to your scope, targets and findings, and asks before it runs a command.',
+    sections: [
+      {
+        title: 'New',
+        items: [
+          'Chat mode for Claude, Codex, OpenCode, Gemini and Antigravity, and for agent teams. Cursor and Hermes still open in a terminal.',
+          'The agent asks before it runs a command or a workflow. Allow it once, allow everything in that chat, or deny it.',
+          'Pick the model and how hard it thinks at the top of the chat. OpenCode models are grouped by provider.',
+          'Attach files, or paste a screenshot straight into the message.',
+          'Type / anywhere in a message to use one of your skills.',
+          'Expand the agent’s thinking to follow how it got to an answer, for the agents that show it.',
+          'Conversations come back when you reopen the app. Past ones are under Agent Sessions on the right: click one to continue it.',
+          'Support for the Antigravity CLI, for people who sign in with a personal Google account.',
+          'The setup guide shows what chat and terminal look like before you choose. You can switch any time in Settings > General.',
+        ],
+      },
+      {
+        title: 'Improved',
+        items: [
+          'Agents and teams are listed separately when you start a run.',
+          'The target list in the run dialog is no longer cut off by the dialog, and says when there are more targets than it shows.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.0.11',
     title: 'A vault for the credentials your agents use',
     summary:
