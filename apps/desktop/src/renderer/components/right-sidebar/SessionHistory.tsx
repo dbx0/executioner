@@ -1,9 +1,9 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { Bot } from 'lucide-react'
 import { useApp } from '../../store.js'
 import { useEngineChange } from '../../lib/engine-changes.js'
 import { sessionsApi, type SessionSummary } from '../../api/sessions.js'
+import { AgentIcon } from '../brand/AgentIcon.js'
 import { ScrollArea } from '../ui/scroll-area.js'
 import { Panel, PanelNote, PanelRefresh, PanelRow, PanelRowsSkeleton } from './panel-parts.js'
 
@@ -21,6 +21,8 @@ function relativeTime(ms: number): string {
 
 export function SessionHistory(): JSX.Element {
   const client = useApp((s) => s.client)
+  const openPastSession = useApp((s) => s.openPastSession)
+  const activeResume = useApp((s) => s.sessions.find((x) => x.id === s.activeSessionId)?.resume)
   const api = useMemo(() => (client === null ? null : sessionsApi(client)), [client])
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loading, setLoading] = useState(false)
@@ -81,7 +83,10 @@ export function SessionHistory(): JSX.Element {
             {sessions.map((session) => (
               <PanelRow
                 key={session.id}
-                icon={<Bot className="size-4 shrink-0" strokeWidth={1.75} />}
+                icon={<AgentIcon agent={session.agent} className="size-4 shrink-0" />}
+                title={session.title}
+                selected={session.id === activeResume}
+                onClick={() => void openPastSession(session)}
                 label={session.title}
                 detail={`${String(session.messageCount)} ${session.messageCount === 1 ? 'message' : 'messages'} · ${relativeTime(session.modifiedAt)}`}
               />
