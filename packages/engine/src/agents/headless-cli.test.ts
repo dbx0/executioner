@@ -155,7 +155,7 @@ describe('CLIs that cannot be restricted headless', () => {
 
 describe('every agent the node offers', () => {
   it('has a headless restriction verdict', () => {
-    for (const agent of ['claude', 'codex', 'gemini', 'opencode', 'cursor', 'hermes']) {
+    for (const agent of ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes']) {
       expect(HEADLESS_CLI_RESTRICTION[agent]).toBeDefined()
     }
   })

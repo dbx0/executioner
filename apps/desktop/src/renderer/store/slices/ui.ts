@@ -3,6 +3,7 @@ import {
   saveDefaultAgent,
   saveEditorAutoSave,
   saveDefaultExecution,
+  saveInteractionMode,
   saveOnboarded,
   saveToursSeen,
   saveRightCollapsed,
@@ -13,7 +14,7 @@ import type { AppState } from '../types.js'
 import type { SliceCtx } from './context.js'
 
 /** Chrome-level state: theme, onboarding defaults, views, sidebars, palette, hub. */
-export function createUiSlice(ctx: SliceCtx): Pick<AppState, 'setEditorAutoSave' | 'setTheme' | 'toggleTheme' | 'setDefaultAgent' | 'setDefaultExecution' | 'openOnboarding' | 'completeOnboarding' | 'markTourSeen' | 'resetTours' | 'setActiveView' | 'setSettingsSection' | 'openSettings' | 'toggleSidebar' | 'toggleRightSidebar' | 'setRightTab' | 'setPalette' | 'setPendingTargetId' | 'setHubTab' | 'openHub' | 'openExecution' | 'setPendingExecutionId' | 'openFinding' | 'setPendingFindingId' | 'openTools' | 'setPendingToolTargetId'> {
+export function createUiSlice(ctx: SliceCtx): Pick<AppState, 'setEditorAutoSave' | 'setTheme' | 'toggleTheme' | 'setDefaultAgent' | 'setDefaultExecution' | 'setInteractionMode' | 'openOnboarding' | 'completeOnboarding' | 'markTourSeen' | 'resetTours' | 'setActiveView' | 'setSettingsSection' | 'openSettings' | 'toggleSidebar' | 'toggleRightSidebar' | 'setRightTab' | 'setPalette' | 'setPendingTargetId' | 'setHubTab' | 'openHub' | 'openExecution' | 'setPendingExecutionId' | 'openFinding' | 'setPendingFindingId' | 'openTools' | 'setPendingToolTargetId'> {
   const { set, get } = ctx
 
   return {
@@ -34,6 +35,10 @@ export function createUiSlice(ctx: SliceCtx): Pick<AppState, 'setEditorAutoSave'
     setDefaultExecution: (m) => {
       saveDefaultExecution(m)
       set({ defaultExecution: m })
+    },
+    setInteractionMode: (m) => {
+      saveInteractionMode(m)
+      set({ interactionMode: m })
     },
     openOnboarding: () => set({ onboardingOpen: true }),
     completeOnboarding: () => {

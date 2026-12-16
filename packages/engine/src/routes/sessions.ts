@@ -1,20 +1,29 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
 import type { Project } from '@exe/project'
+import { transcriptDir } from '../agents/claude-transcript.js'
 
 /**
- * Lists the Claude Code transcripts recorded for this engagement. Claude Code
- * stores them at ~/.claude/projects/<encoded>/*.jsonl, where <encoded> is the
- * project root with every non-alphanumeric character replaced by '-'. Mounted
- * under the bearer-guarded /api router; degrades to an empty list when the
- * transcript directory is missing or unreadable.
+ * Lists the past agent sessions of this engagement: the chats held in the app,
+ * with any agent, and the transcripts Claude Code recorded, which also cover
+ * its terminals. Claude stores those at ~/.claude/projects/<encoded>/*.jsonl,
+ * where <encoded> is the project root with every non-alphanumeric character
+ * replaced by '-'. Mounted under the bearer-guarded /api router; a missing or
+ * unreadable transcript directory just leaves them out.
  */
 
-/** Encode an absolute project root the way Claude Code names its transcript dir. */
-export function encodeProjectDir(root: string): string {
-  return root.replace(/[^a-zA-Z0-9]/g, '-')
+export interface SessionSummary {
+  /** The agent's own conversation id, which continues it. */
+  id: string
+  /** The agent string to continue it with. */
+  agent: string
+  /** It was held as a chat, so it goes on as one. */
+  chat: boolean
+  title: string
+  firstPrompt: string | null
+  messageCount: number
+  modifiedAt: number
 }
 
 /**
@@ -71,53 +80,48 @@ function resolveContent(message: unknown): string | null {
   return null
 }
 
+function transcripts(dir: string): SessionSummary[] {
+  let files: string[]
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'))
+  } catch {
+    return []
+  }
+  return files.flatMap((file) => {
+    try {
+      const abs = path.join(dir, file)
+      const id = file.slice(0, -'.jsonl'.length)
+      const { firstPrompt, messageCount } = summarizeTranscript(readFileSync(abs, 'utf8'))
+      return [{ id, agent: 'claude', chat: false, title: firstPrompt ?? id, firstPrompt, messageCount, modifiedAt: statSync(abs).mtimeMs }]
+    } catch {
+      return []
+    }
+  })
+}
+
 export function sessionRoutes(project: Project): Hono {
   const app = new Hono()
-  const dir = path.join(os.homedir(), '.claude', 'projects', encodeProjectDir(project.root))
+  const dir = transcriptDir(project.root)
 
   app.get('/sessions', (c) => {
-    let files: string[]
-    try {
-      files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'))
-    } catch {
-      return c.json({ sessions: [] })
-    }
-
-    const sessions = files
-      .map((file) => {
-        try {
-          const abs = path.join(dir, file)
-          const stat = statSync(abs)
-          const id = file.slice(0, -'.jsonl'.length)
-          const text = readFileSync(abs, 'utf8')
-          const { firstPrompt, messageCount } = summarizeTranscript(text)
-          return {
-            id,
-            title: firstPrompt ?? id,
-            firstPrompt,
-            messageCount,
-            modifiedAt: stat.mtimeMs,
-            sizeBytes: stat.size,
-          }
-        } catch {
-          return null
-        }
+    const byId = new Map(transcripts(dir).map((s) => [s.id, s]))
+    for (const chat of project.chats.list()) {
+      const transcript = byId.get(chat.resumeId)
+      // A chat from before its agent was kept can only be told by its transcript.
+      const agent = chat.agent === '' ? transcript?.agent : chat.agent
+      if (agent === undefined) continue
+      const firstPrompt = chat.firstPrompt.trim().replace(/\s+/g, ' ').slice(0, 100)
+      byId.set(chat.resumeId, {
+        id: chat.resumeId,
+        agent,
+        chat: true,
+        title: firstPrompt === '' ? (transcript?.title ?? chat.resumeId) : firstPrompt,
+        firstPrompt: firstPrompt === '' ? null : firstPrompt,
+        messageCount: chat.messageCount,
+        modifiedAt: Math.max(chat.modifiedAt, transcript?.modifiedAt ?? 0),
       })
-      .filter(
-        (
-          s,
-        ): s is {
-          id: string
-          title: string
-          firstPrompt: string | null
-          messageCount: number
-          modifiedAt: number
-          sizeBytes: number
-        } => s !== null,
-      )
-      .sort((a, b) => b.modifiedAt - a.modifiedAt)
-
-    return c.json({ sessions })
+    }
+    return c.json({ sessions: [...byId.values()].sort((a, b) => b.modifiedAt - a.modifiedAt) })
   })
 
   return app

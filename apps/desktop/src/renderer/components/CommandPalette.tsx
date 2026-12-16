@@ -15,8 +15,11 @@ import {
   SunMoon,
   Target,
   MessageSquare,
+  MessagesSquare,
  Zap } from 'lucide-react'
 import { useApp } from '../store.js'
+import { AGENT_LABELS } from '../lib/agent-labels.js'
+import { isChatAgent } from '../lib/chat-agents.js'
 import { AgentIcon } from './brand/AgentIcon.js'
 import { targetsApi, type TargetSummary } from '../api/targets.js'
 import { Spinner } from './ui/spinner.js'
@@ -47,6 +50,8 @@ export function CommandPalette(): JSX.Element {
   const setActiveSession = useApp((s) => s.setActiveSession)
   // Agent conversations (not plain shells), searchable by their chat title.
   const chats = sessions.filter((x) => x.agent !== 'shell')
+  const installed = useApp((s) => s.installedAgents)
+  const chatAgents = Object.keys(AGENT_LABELS).filter((id) => isChatAgent(id) && (installed === null || installed.includes(id)))
 
   const [targets, setTargets] = useState<TargetSummary[]>([])
   // The targets read is in flight: the list says so instead of looking complete.
@@ -200,6 +205,18 @@ export function CommandPalette(): JSX.Element {
                   <FolderPlus className="size-4 text-muted-foreground" strokeWidth={1.75} />
                   New engagement…
                 </Command.Item>
+                {chatAgents.map((id) => (
+                  <Command.Item
+                    key={id}
+                    value={`new chat ${id}`}
+                    disabled={!hasEngagement}
+                    onSelect={() => go(() => void useApp.getState().createSession({ agent: id }, { mode: 'chat' }))}
+                    className={itemClass}
+                  >
+                    <MessagesSquare className="size-4 text-muted-foreground" strokeWidth={1.75} />
+                    New chat with {AGENT_LABELS[id] ?? id}
+                  </Command.Item>
+                ))}
                 <Command.Item value="toggle theme" onSelect={() => go(toggleTheme)} className={itemClass}>
                   <SunMoon className="size-4 text-muted-foreground" strokeWidth={1.75} />
                   Toggle theme

@@ -1,6 +1,9 @@
 import { terminalsApi } from '../../api/terminals.js'
-import { isTeamAgent } from '../../api/teams.js'
-import type { AppState } from '../types.js'
+import { isTeamAgentString, teamBaseOf } from '../../api/saved-agents.js'
+import { isChatAgent } from '../../lib/chat-agents.js'
+import { errorFields, rlog } from '../../lib/log.js'
+import type { TerminalSpec } from '../../api/terminals.js'
+import type { AppState, InteractionMode, Session } from '../types.js'
 import type { SliceCtx } from './context.js'
 import { dropItem, healLayouts, placeItem, relayout } from './layouts.js'
 
@@ -12,7 +15,7 @@ const STREAM_GAP_MS = 450
 const IDLE_AFTER_MS = 1000
 
 /** Agent/terminal sessions: create, close, select, and the idle/working pulse. */
-export function createSessionsSlice(ctx: SliceCtx): Pick<AppState, 'createSession' | 'closeSession' | 'setActiveSession' | 'pulseSession'> {
+export function createSessionsSlice(ctx: SliceCtx): Pick<AppState, 'createSession' | 'openPastSession' | 'updateSessionResume' | 'updateSessionModel' | 'closeSession' | 'setActiveSession' | 'pulseSession'> {
   const { set, get, patchActive, persistSessions, persistTabMeta } = ctx
 
   return {
@@ -20,15 +23,21 @@ export function createSessionsSlice(ctx: SliceCtx): Pick<AppState, 'createSessio
       const client = get().client
       if (client === null) return
       const agent = 'agent' in spec ? spec.agent : 'shell'
+      const wanted: InteractionMode = isChatAgent(agent) ? (opts?.mode ?? get().interactionMode) : 'terminal'
+      const finalSpec: TerminalSpec = 'agent' in spec ? { ...spec, mode: wanted } : spec
       try {
-        const { id } = await terminalsApi(client).create(spec)
+        const { id, mode = 'terminal' } = await terminalsApi(client).create(finalSpec)
         const n = get().sessions.length + 1
         const label =
-          agent === 'shell' ? `terminal ${n}` : isTeamAgent(agent) ? `claude team ${n}` : `${agent} ${n}`
+          agent === 'shell' ? `terminal ${n}` : isTeamAgentString(agent) ? `${teamBaseOf(agent)} team ${n}` : `${agent} ${n}`
+        const session: Session = { id, label, agent }
+        if (agent !== 'shell') session.mode = mode
+        if ('agent' in spec && spec.resume !== undefined) session.resume = spec.resume
+        if (opts?.title !== undefined) session.title = opts.title
         patchActive((e) =>
           relayout(e, (x) =>
             placeItem(
-              { ...x, sessions: [...x.sessions, { id, label, agent }], activeSessionId: id },
+              { ...x, sessions: [...x.sessions.filter((s) => s.id !== id), session], activeSessionId: id },
               { kind: 'terminal', id },
               opts?.into,
             ),
@@ -41,9 +50,55 @@ export function createSessionsSlice(ctx: SliceCtx): Pick<AppState, 'createSessio
       }
     },
 
+    openPastSession: async ({ id, agent, chat, title }) => {
+      const open = get().sessions.find((s) => s.resume === id)
+      if (open === undefined) {
+        await get().createSession({ agent, resume: id }, { title: title.slice(0, 60), ...(chat ? { mode: 'chat' } : {}) })
+        return
+      }
+      get().setActiveSession(open.id)
+      set({ activeView: 'terminals' })
+    },
+
+    // ChatPane reports the agent's session id so a restart can resume it.
+    updateSessionResume: (sessionId, resumeId) => {
+      if (resumeId === '') return
+      let changed = false
+      patchActive((e) => ({
+        ...e,
+        sessions: e.sessions.map((s) => {
+          if (s.id !== sessionId || s.resume === resumeId) return s
+          changed = true
+          return { ...s, resume: resumeId }
+        }),
+      }))
+      if (changed) persistSessions(get().activeRoot)
+    },
+
+    // The model is the engine's to keep; this copy is what a restart starts the chat on.
+    updateSessionModel: (sessionId, model, effort) => {
+      const current = get().sessions.find((s) => s.id === sessionId)
+      if (current === undefined || ((current.model ?? null) === model && (current.effort ?? null) === effort)) return
+      patchActive((e) => ({
+        ...e,
+        sessions: e.sessions.map((s) => {
+          if (s.id !== sessionId) return s
+          const { model: _model, effort: _effort, ...rest } = s
+          return { ...rest, ...(model === null ? {} : { model }), ...(effort === null ? {} : { effort }) }
+        }),
+      }))
+      persistSessions(get().activeRoot)
+    },
+
     // Only a user-initiated close removes a session from the persisted set, so
     // it does not come back on the next restart.
     closeSession: (id) => {
+      const { client, sessions: open } = get()
+      if (client !== null && open.some((s) => s.id === id && s.mode === 'chat')) {
+        terminalsApi(client)
+          .closeChat(id)
+          .catch((e: unknown) => rlog.warn('sessions', 'Could not close the chat', errorFields(e)))
+      }
       patchActive((e0) => {
         const e = healLayouts(e0)
         const sessions = e.sessions.filter((x) => x.id !== id)

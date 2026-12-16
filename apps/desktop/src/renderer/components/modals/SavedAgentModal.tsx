@@ -10,7 +10,7 @@ import {
   type SavedAgentScope,
   type TeamBase,
 } from '../../api/saved-agents.js'
-import { agentModelsApi } from '../../api/agent-models.js'
+import { agentModelsApi, type AgentModel } from '../../api/agent-models.js'
 import { useApp } from '../../store.js'
 import { AgentIcon } from '../brand/AgentIcon.js'
 import { Button } from '../ui/button.js'
@@ -99,7 +99,7 @@ export function SavedAgentModal({
   // them, Claude's aliases otherwise). Empty = the agent can't be enumerated, so
   // the model becomes a free-text field. The list is kept with the agent it was
   // fetched for, so a list for another base reads as still loading.
-  const [fetched, setFetched] = useState<{ agent: string; models: string[] } | null>(null)
+  const [fetched, setFetched] = useState<{ agent: string; models: AgentModel[] } | null>(null)
   const models = fetched !== null && fetched.agent === modelAgent ? fetched.models : null
 
   useEffect(() => {
@@ -115,11 +115,10 @@ export function SavedAgentModal({
 
   const modelOptions = useMemo(() => {
     const opts = [{ value: 'default', label: 'Default (inherit)' }]
-    const list = [...(models ?? [])]
+    const list = (models ?? []).map(({ id, label }) => ({ value: id, label }))
     // Preserve an existing custom model that isn't in the fetched list.
-    if (model !== '' && !list.includes(model)) list.unshift(model)
-    for (const m of list) opts.push({ value: m, label: m })
-    return opts
+    if (model !== '' && !list.some((m) => m.value === model)) list.unshift({ value: model, label: model })
+    return [...opts, ...list]
   }, [models, model])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

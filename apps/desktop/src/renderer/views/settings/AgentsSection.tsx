@@ -26,7 +26,8 @@ const AGENTS: AgentInfo[] = [
   { id: 'claude', name: 'Claude', binary: 'claude', usage: 'claude', blurb: 'Anthropic Claude Code CLI.' },
   { id: 'codex', name: 'Codex', binary: 'codex', usage: 'codex', blurb: 'OpenAI Codex CLI.' },
   { id: 'opencode', name: 'OpenCode', binary: 'opencode', blurb: 'Open-source coding agent.' },
-  { id: 'gemini', name: 'Gemini', binary: 'gemini', blurb: 'Google Gemini CLI.' },
+  { id: 'gemini', name: 'Gemini', binary: 'gemini', blurb: 'Google Gemini CLI, for API keys and company accounts.' },
+  { id: 'antigravity', name: 'Antigravity', binary: 'agy', blurb: 'Google Antigravity CLI, for personal Google accounts.' },
   { id: 'cursor', name: 'Cursor', binary: 'cursor-agent', blurb: 'Cursor agent CLI.' },
   { id: 'hermes', name: 'Hermes', binary: 'hermes', blurb: 'Nous Research Hermes CLI.' },
 ]

@@ -19,6 +19,8 @@ import { CancellationRegistry } from './execution/cancellation.js'
 import { createApp, createVault, safeMaskValues } from './transport/server.js'
 import { attachEventSocket } from './transport/ws.js'
 import { attachPtySocket } from './transport/pty-ws.js'
+import { attachChatSocket } from './transport/chat-ws.js'
+import type { ChatSession } from '@exe/pty'
 import { attachBrowserHostSocket } from './browser/socket.js'
 import { BrowserHostHub } from './browser/host-hub.js'
 import { BrowserRegistry, busBrowserPublisher } from './browser/registry.js'
@@ -199,6 +201,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const runs = new CancellationRegistry()
     const executor = new Executor(project, bus, runs)
     const ptyRegistry = new LoggedPtyRegistry()
+    const chatSessions = new Map<string, ChatSession>()
     // Port is unknown until the server binds below; the app reads it lazily
     // through this mutable holder when it builds argv for spawned agents.
     const connection = { port: 0, token }
@@ -227,6 +230,7 @@ export async function runCli(argv: string[]): Promise<number> {
       executor,
       runs,
       ptyRegistry,
+      chatSessions,
       connection,
       browsers,
       vault,
@@ -250,6 +254,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
     attachEventSocket(server as unknown as import('node:http').Server, bus, token)
     attachPtySocket(server as unknown as import('node:http').Server, ptyRegistry, token)
+    attachChatSocket(server as unknown as import('node:http').Server, chatSessions, project.chats, token, project.root)
     attachBrowserHostSocket(server as unknown as import('node:http').Server, browsers.hub, token)
 
     process.stdout.write(
@@ -266,6 +271,7 @@ export async function runCli(argv: string[]): Promise<number> {
       app.scheduler.stop()
       executor.stopAll()
       ptyRegistry.killAll()
+      for (const s of chatSessions.values()) s.close()
       server.close()
       project.close()
       process.exit(0)

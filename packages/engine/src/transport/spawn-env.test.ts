@@ -15,11 +15,11 @@ const SOURCES = [
   '../agents/assistant-runner.ts',
 ]
 
-describe('PTY spawn environment', () => {
+describe('agent spawn environment', () => {
   it('passes unsetEnv at every spawn site', () => {
     for (const rel of SOURCES) {
       const src = readFileSync(join(__dirname, rel), 'utf8')
-      const spawns = src.match(/(?:ptyRegistry|registry)\.create\(/g) ?? []
+      const spawns = src.match(/(?:(?:ptyRegistry|registry)\.create|new ChatSession)\(/g) ?? []
       const stripped = src.match(/unsetEnv: CLAUDE_SESSION_MARKERS/g) ?? []
       expect(spawns.length, `${rel} has spawn sites`).toBeGreaterThan(0)
       expect(stripped.length, `${rel}: every spawn strips the markers`).toBe(spawns.length)

@@ -20,7 +20,7 @@ function projectStub(): Project {
 }
 
 describe('the briefing for each profile', () => {
-  it.each<AgentProfile>(['interactive', 'workflow', 'assistant', 'scope'])(
+  it.each<AgentProfile>(['interactive', 'workflow', 'assistant', 'scope', 'chat'])(
     'names exactly the %s profile tools',
     (profile) => {
       const text = buildProjectBriefing(projectStub(), '/tmp/memory', { profile })
@@ -44,6 +44,12 @@ describe('the briefing for each profile', () => {
     expect(text).toContain('Execution backends')
     expect(text).toContain('Worth recording')
     expect(text).not.toContain('You cannot run commands')
+  })
+
+  it('tells a chat that the app asks the operator before a command runs', () => {
+    const text = buildProjectBriefing(projectStub(), '/tmp/memory', { profile: 'chat' })
+    expect(text).toContain('Execution backends')
+    expect(text).toContain('approves each `run_command`')
   })
 
   it('names no tool at all without the MCP toolset', () => {

@@ -145,11 +145,18 @@ export function createEngagementsSlice(ctx: SliceCtx): Pick<AppState, 'restoreSe
         const spec: TerminalSpec =
           ps.agent === 'shell'
             ? { kind: 'shell' }
-            : ps.resume !== undefined && ps.resume !== ''
-              ? { agent: ps.agent, resume: ps.resume }
-              : { agent: ps.agent }
-        const { id } = await api.create(spec)
+            : {
+                agent: ps.agent,
+                ...(ps.resume !== undefined && ps.resume !== '' ? { resume: ps.resume } : {}),
+                ...(ps.mode !== undefined ? { mode: ps.mode } : {}),
+                ...(ps.model !== undefined ? { model: ps.model } : {}),
+                ...(ps.effort !== undefined ? { effort: ps.effort } : {}),
+              }
+        const { id, mode } = await api.create(spec)
         const s: Session = { id, label: ps.label, agent: ps.agent }
+        if (ps.mode !== undefined) s.mode = mode ?? 'terminal'
+        if (ps.model !== undefined) s.model = ps.model
+        if (ps.effort !== undefined) s.effort = ps.effort
         if (ps.title !== undefined && ps.title !== '') s.title = ps.title
         if (ps.resume !== undefined && ps.resume !== '') s.resume = ps.resume
         restoredSessions.push(s)

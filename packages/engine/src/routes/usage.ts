@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
 import type { Project } from '@exe/project'
-import { encodeProjectDir } from './sessions.js'
+import { encodeProjectDir } from '../agents/claude-transcript.js'
 
 /**
  * Live usage for a single Claude Code agent session, as the status bar shows

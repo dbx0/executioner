@@ -72,6 +72,18 @@ export const agentAdapters: Record<string, AgentAdapter> = {
             ? ['gemini']
             : ['gemini', '--prompt-interactive', prompt],
   },
+  antigravity: {
+    // Antigravity's binary is `agy`. Like Gemini, `-p` runs headless and exits,
+    // and the TUI is seeded with `--prompt-interactive`.
+    buildArgv: ({ prompt, headless, resume }) =>
+      headless
+        ? ['agy', '-p', prompt]
+        : resume !== undefined && resume !== ''
+          ? ['agy', '--conversation', resume]
+          : prompt === ''
+            ? ['agy']
+            : ['agy', '--prompt-interactive', prompt],
+  },
   cursor: {
     // Cursor's binary is `cursor-agent`. Interactive launch takes the prompt as
     // a positional arg; `-p` is the headless print mode. Cursor is not resumed,

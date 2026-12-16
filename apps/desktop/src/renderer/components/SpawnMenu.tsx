@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useState } from 'react'
 import { Bot, Globe, TerminalSquare } from 'lucide-react'
 import { useApp } from '../store.js'
+import { AntigravityLogo } from './brand/AntigravityLogo.js'
 import { ClaudeLogo } from './brand/ClaudeLogo.js'
 import { CodexLogo } from './brand/CodexLogo.js'
 import { CursorLogo } from './brand/CursorLogo.js'
@@ -28,6 +29,7 @@ export const ALL_AGENT_ROWS: { id: string; label: string; Icon: (p: { className?
   { id: 'codex', label: 'Codex', Icon: CodexLogo },
   { id: 'opencode', label: 'OpenCode', Icon: OpenCodeLogo },
   { id: 'gemini', label: 'Gemini', Icon: GeminiLogo },
+  { id: 'antigravity', label: 'Antigravity', Icon: AntigravityLogo },
   { id: 'cursor', label: 'Cursor', Icon: CursorLogo },
   { id: 'hermes', label: 'Hermes', Icon: HermesLogo },
 ]

@@ -4,6 +4,7 @@ export const AGENT_LABELS: Record<string, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   gemini: 'Gemini',
+  antigravity: 'Antigravity',
   cursor: 'Cursor',
   hermes: 'Hermes',
 }

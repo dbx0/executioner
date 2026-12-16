@@ -108,7 +108,7 @@ export const BUILTIN_NODE_TYPES: AssistantNodeType[] = [
       param({
         name: 'agent',
         type: 'enum',
-        oneOf: ['claude', 'codex', 'gemini', 'opencode', 'cursor', 'hermes'],
+        oneOf: ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes'],
         default: 'claude',
         description: 'Which agent CLI runs this node, headless.',
       }),
@@ -117,7 +117,7 @@ export const BUILTIN_NODE_TYPES: AssistantNodeType[] = [
         name: 'allow_unrestricted_cli',
         type: 'boolean',
         default: false,
-        description: 'Set true to run cursor or hermes, whose own shell and file tools cannot be locked down when they run headless. Claude, codex, gemini and opencode never need it.',
+        description: 'Set true to run cursor or hermes, whose own shell and file tools cannot be locked down when they run headless. Claude, codex, gemini, antigravity and opencode never need it.',
       }),
     ],
   },

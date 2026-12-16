@@ -46,6 +46,28 @@ function safeName(name: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
+/** One team member as an entry of opencode's `agent` config. */
+export interface OpencodeMember {
+  id: string
+  description: string
+  prompt: string
+  model?: string
+}
+
+/**
+ * A roster for opencode's inline config, for a chat: its launches ignore the
+ * files {@link writeOpencodeTeamAgents} writes, along with the rest of the
+ * project's opencode config. Skips and qualifies members by the same rules.
+ */
+export function opencodeTeamMembers(members: readonly SavedAgentMember[]): OpencodeMember[] {
+  return members.flatMap((m) => {
+    const id = safeName(m.name)
+    if (id === '' || m.prompt.trim() === '') return []
+    const model = m.model !== undefined && m.model.includes('/') ? { model: m.model } : {}
+    return [{ id, description: m.description || m.name, prompt: m.prompt, ...model }]
+  })
+}
+
 export interface OpencodeAgentsFs {
   mkdirSync(path: string, options: { recursive: true }): void
   writeFileSync(path: string, data: string, encoding: 'utf8'): void

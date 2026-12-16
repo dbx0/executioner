@@ -20,6 +20,7 @@ import {
   seedDefaultActions,
   SavedAgentRepository,
   AssistantRepository,
+  ChatRepository,
   adoptProjectGlobals,
   seedStarterWorkflows,
   type ProjectDatabase,
@@ -61,6 +62,8 @@ export interface Project {
   defaultOverrides: DefaultOverrides
   savedAgents: SavedAgentRepository
   assistant: AssistantRepository
+  /** Messages of the agent chats opened in this engagement. */
+  chats: ChatRepository
   /** Creates the directory if needed and returns its absolute path. */
   evidenceDir(executionId: string): string
   close(): void
@@ -128,6 +131,7 @@ function attach(root: string, config: ProjectConfig): Project {
     defaultOverrides: new DefaultOverrides(db),
     savedAgents: new SavedAgentRepository(db),
     assistant: new AssistantRepository(db),
+    chats: new ChatRepository(db),
     evidenceDir: (executionId: string) => {
       const path = layout.executionEvidence(root, executionId)
       mkdirSync(path, { recursive: true })

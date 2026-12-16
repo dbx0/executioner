@@ -260,6 +260,23 @@ describe('opening an engagement by hand', () => {
     expect(engine.post).toHaveBeenCalledWith('/terminals', { agent: 'claude', resume: 'conv-1' })
   })
 
+  it('brings a chat, or a team’s, back as a chat on the same conversation', async () => {
+    saveSessions(ROOT, [{ id: 'old', label: 'claude team 1', agent: 'claude-team:x', mode: 'chat' }])
+    engine.post.mockImplementation(async (url: string) =>
+      url === '/terminals' ? { data: { id: `t${String(++created)}`, mode: 'chat' } } : { data: {} },
+    )
+    const before = await freshStore()
+    await before.getState().openRecent(ROOT)
+    before.getState().updateSessionResume(before.getState().sessions[0]!.id, 'conv-9')
+    before.getState().updateSessionModel(before.getState().sessions[0]!.id, 'opus', 'high')
+
+    const useApp = await freshStore()
+    await useApp.getState().openRecent(ROOT)
+    expect(engine.post).toHaveBeenLastCalledWith('/terminals', { agent: 'claude-team:x', resume: 'conv-9', mode: 'chat', model: 'opus', effort: 'high' })
+    expect(useApp.getState().sessions[0]).toMatchObject({ mode: 'chat', resume: 'conv-9' })
+    engine.post.mockImplementation(async (url: string) => (url === '/terminals' ? { data: { id: `t${String(++created)}` } } : { data: {} }))
+  })
+
   it('gives a browser back to its agent under the new terminal id and reloads its last page', async () => {
     saveSessions(ROOT, [{ id: 'old', label: 'claude 1', agent: 'claude', resume: 'conv-1' }])
     saveBrowsers(ROOT, [{ id: 'b1', owner: 'old', url: 'https://x.test/login', title: 'Login' }])

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProject, type Project } from '@exe/project'
-import { HEADLESS_AGENT_TARGET_SOURCE, ProjectToolset } from './toolset.js'
+import { HEADLESS_AGENT_TARGET_SOURCE, ProjectToolset, type ToolsetDeps } from './toolset.js'
 import { AgentSessionSinks } from './agent-sessions.js'
 import type { CommandLauncher } from '../infra/launcher.js'
 import type { LaunchSpec } from '../infra/launcher.js'
@@ -102,6 +102,62 @@ describe('ProjectToolset', () => {
 
     expect(list[1]!.envKeys).toEqual(['AWS_SECRET_ACCESS_KEY'])
     expect(JSON.stringify(list)).not.toContain('hunter2')
+  })
+
+  describe('a chat', () => {
+    const caller = { profile: 'chat', sessionId: 's1' } as const
+
+    it('runs a command only once the operator allows it', async () => {
+      const approve = vi.fn<NonNullable<ToolsetDeps['approve']>>()
+      const toolset = new ProjectToolset({ project, runWorkflow: vi.fn(), approve })
+      const run = () => toolset.call('run_command', { command: 'echo ran' }, caller)
+
+      approve.mockResolvedValueOnce('pending')
+      expect(await run()).toMatchObject({ status: 'pending' })
+      approve.mockResolvedValueOnce('denied')
+      await expect(run()).rejects.toThrow('declined')
+      approve.mockResolvedValueOnce('allowed')
+      expect(await run()).toMatchObject({ stdout: 'ran\n', exit_code: 0 })
+      expect(approve).toHaveBeenLastCalledWith('s1', { tool: 'run_command', input: '{"command":"echo ran"}', where: 'this machine' }, undefined)
+    })
+
+    it('never runs one when nobody can be asked', async () => {
+      const runWorkflow = vi.fn()
+      const toolset = new ProjectToolset({ project, runWorkflow })
+      await expect(toolset.call('run_command', { command: 'echo ran' }, caller)).rejects.toThrow('declined')
+      await expect(toolset.call('run_workflow', { workflowId: 'w', targetId: 't' }, caller)).rejects.toThrow('declined')
+      expect(runWorkflow).not.toHaveBeenCalled()
+    })
+
+    it('tells the operator which backend a call would use', async () => {
+      const approve = vi.fn<NonNullable<ToolsetDeps['approve']>>().mockResolvedValue('denied')
+      const toolset = new ProjectToolset({ project, runWorkflow: vi.fn(), approve })
+      const backend = project.backends.create({ kind: 'ssh', name: 'Kali', host: 'h', user: 'u' }).id
+      await toolset.call('run_command', { command: 'id', backend }, caller).catch(() => undefined)
+      await toolset.call('run_workflow', { workflowId: 'w', targetId: 't' }, caller).catch(() => undefined)
+      expect(approve.mock.calls.map(([, call]) => call.where)).toEqual(['Kali', undefined])
+      await expect(toolset.call('run_command', { command: 'id', backend: 'nope' }, caller)).rejects.toThrow('unknown backend')
+      expect(approve).toHaveBeenCalledTimes(2)
+    })
+
+    it('reads and records without asking', async () => {
+      const approve = vi.fn<NonNullable<ToolsetDeps['approve']>>()
+      const toolset = new ProjectToolset({ project, runWorkflow: vi.fn(), approve })
+      await toolset.call('upsert_target', { kind: 'domain', value: 'a.com' }, caller)
+      expect(await toolset.call('list_targets', {}, caller)).toHaveLength(1)
+      expect(approve).not.toHaveBeenCalled()
+    })
+
+    it('stops the command, and what it started, when the turn is stopped', async () => {
+      const toolset = new ProjectToolset({ project, runWorkflow: vi.fn(), approve: async () => 'allowed' })
+      const turn = new AbortController()
+      const run = toolset.call('run_command', { command: 'sleep 30 & echo $!; wait' }, { ...caller, signal: turn.signal })
+      setTimeout(() => turn.abort(), 500)
+      const { stdout, exit_code } = (await run) as { stdout: string; exit_code: number | null }
+      expect(exit_code).toBeNull()
+      // A killed orphan lingers until init reaps it.
+      await vi.waitFor(() => expect(() => process.kill(Number(stdout), 0)).toThrow('ESRCH'), { timeout: 4000 })
+    })
   })
 
   it('lists targets', async () => {

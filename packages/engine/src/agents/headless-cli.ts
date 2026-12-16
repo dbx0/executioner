@@ -26,6 +26,10 @@ import type { McpInjection } from '../mcp/agent-mcp-injection.js'
  *   and the project server is the only MCP server name allowed. (Gemini
  *   ignores --admin-policy if /etc/gemini-cli/policies already holds admin
  *   rules; those are the machine owner's, and still outrank the user's.)
+ * - antigravity: `-p` denies anything needing approval, and session-only
+ *   settings deny its shell, file writes and web tools, which outranks the
+ *   user's own rules. The node's project tools are allowed by name. Verified
+ *   against agy 1.5.
  * - cursor and hermes cannot be fully restricted per launch (see
  *   {@link HEADLESS_CLI_RESTRICTION}), so a node refuses them unless it opts in
  *   with `allow_unrestricted_cli`. Opted in, they still get the tightest flags
@@ -45,6 +49,7 @@ export const HEADLESS_CLI_RESTRICTION: Record<string, 'restricted' | 'opt-in'> =
   opencode: 'restricted',
   codex: 'restricted',
   gemini: 'restricted',
+  antigravity: 'restricted',
   // Headless cursor-agent denies anything that needs approval, but commands a
   // user or project cli.json allow-lists still run, and ask mode may still
   // offer a read-only shell.
@@ -69,14 +74,15 @@ export class HeadlessCliRefused extends Error {}
 /**
  * The codex flags that lock a headless run down, valid on both `codex exec`
  * and `codex exec resume` (which has no `--sandbox`, hence `sandbox_mode`).
- * Shared with the assistant.
+ * Shared with the assistant. `persist` keeps the session on disk so a later
+ * turn can resume it.
  */
-export function codexHeadlessFlags(): string[] {
+export function codexHeadlessFlags(options: { persist?: boolean } = {}): string[] {
   return [
     '--ignore-user-config',
     '--ignore-rules',
     '--skip-git-repo-check',
-    '--ephemeral',
+    ...(options.persist === true ? [] : ['--ephemeral']),
     '-c',
     'sandbox_mode="read-only"',
     '-c',
@@ -107,7 +113,12 @@ function tempDir(defer: DeferCleanup, prefix: string): string {
   return dir
 }
 
-function geminiLaunch(prompt: string, defer: DeferCleanup, mcp: McpInjection | undefined): HeadlessCliLaunch {
+export function geminiLaunch(
+  prompt: string,
+  defer: DeferCleanup,
+  mcp: McpInjection | undefined,
+  options: { outputFormat?: 'text' | 'stream-json'; resume?: string | undefined; model?: string | undefined } = {},
+): HeadlessCliLaunch {
   const projectTools = mcp?.tools ?? []
   const dir = tempDir(defer, 'exe-gemini-')
   // A directory passed to --admin-policy is loaded at the admin tier, which
@@ -161,8 +172,49 @@ function geminiLaunch(prompt: string, defer: DeferCleanup, mcp: McpInjection | u
       '--policy',
       emptyPolicies,
       '--output-format',
-      'text',
+      options.outputFormat ?? 'text',
+      ...(options.resume === undefined ? [] : ['--resume', options.resume]),
+      ...(options.model === undefined ? [] : ['--model', options.model]),
       `--prompt=${prompt}`,
+    ],
+  }
+}
+
+/**
+ * Antigravity settings for one headless launch, never saved. A deny outranks
+ * every mode and any allow in the user's own rules, so its shell, file writes
+ * and web tools stay off; what it needs approval for is denied when headless.
+ */
+function antigravityHeadlessSettings(projectTools: readonly string[]): Record<string, unknown> {
+  return {
+    agentMode: '',
+    toolPermission: 'request-review',
+    permissions: {
+      allow: projectTools.map((tool) => `mcp(project/${tool})`),
+      deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
+    },
+  }
+}
+
+export function antigravityLaunch(
+  prompt: string,
+  mcp: McpInjection | undefined,
+  options: { outputFormat?: 'text' | 'stream-json'; resume?: string | undefined; model?: string | undefined; effort?: string | undefined } = {},
+): HeadlessCliLaunch {
+  return {
+    ...(mcp?.env === undefined ? {} : { env: mcp.env }),
+    argv: [
+      'agy',
+      '--output-format',
+      options.outputFormat ?? 'text',
+      // The prompt is text, even when it starts with a slash.
+      '--disable-slash-commands',
+      '--settings',
+      JSON.stringify(antigravityHeadlessSettings(mcp?.tools ?? [])),
+      ...(options.resume === undefined ? [] : ['--conversation', options.resume]),
+      ...(options.model === undefined ? [] : ['--model', options.model]),
+      ...(options.effort === undefined ? [] : ['--effort', options.effort]),
+      `--print=${prompt}`,
     ],
   }
 }
@@ -211,7 +263,7 @@ export function headlessCliLaunch(
   if (HEADLESS_CLI_RESTRICTION[agent] === 'opt-in' && !options.allowUnrestricted) {
     throw new HeadlessCliRefused(
       `${agent} cannot be limited to read-only tools when it runs headless, so this agent node will not run it. ` +
-        `Pick claude, codex, gemini or opencode, or turn on "allow_unrestricted_cli" on the node to accept that ${agent} may run commands.`,
+        `Pick claude, codex, gemini, antigravity or opencode, or turn on "allow_unrestricted_cli" on the node to accept that ${agent} may run commands.`,
     )
   }
   // hermes takes no project MCP, and an unknown CLI is refused below.
@@ -229,6 +281,8 @@ export function headlessCliLaunch(
       return { argv: ['opencode', 'run', '--agent', OPENCODE_HEADLESS_AGENT, prompt], ...env }
     case 'gemini':
       return geminiLaunch(prompt, options.defer, mcp)
+    case 'antigravity':
+      return antigravityLaunch(prompt, mcp)
     case 'cursor':
       return cursorLaunch(prompt, options.defer, mcp)
     case 'hermes':

@@ -242,6 +242,11 @@ export function buildProjectBriefing(
         ...(has('run_command')
           ? []
           : ['You cannot run commands or workflows in this session; any other project tool is refused.']),
+        ...(profile === 'chat'
+          ? [
+              'The operator is talking to you in a chat and approves each `run_command` and `run_workflow` call there. Use `run_command` for every shell command, not a shell of your own. Just make the call: the app asks for you, so do not ask for permission in words first. If it returns `pending`, make the same call again.',
+            ]
+          : []),
         ...(records.length > 0
           ? [
               `Record ${records.map((t) => (t === 'upsert_target' ? 'confirmed assets' : 'findings')).join(' and ')} through those tools rather than only in chat, or the work is invisible to the rest of the workspace and to the next agent.`,

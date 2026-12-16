@@ -21,6 +21,7 @@ const FALLBACK_AGENTS: Array<{ id: string; name: string }> = [
   { id: 'codex', name: 'Codex' },
   { id: 'opencode', name: 'OpenCode' },
   { id: 'gemini', name: 'Gemini' },
+  { id: 'antigravity', name: 'Antigravity' },
   { id: 'cursor', name: 'Cursor' },
 ]
 

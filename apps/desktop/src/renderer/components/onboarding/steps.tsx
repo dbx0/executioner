@@ -11,7 +11,8 @@ const AGENTS: { id: string; name: string; blurb: string }[] = [
   { id: 'claude', name: 'Claude', blurb: 'Anthropic Claude Code CLI.' },
   { id: 'codex', name: 'Codex', blurb: 'OpenAI Codex CLI.' },
   { id: 'opencode', name: 'OpenCode', blurb: 'Open-source coding agent.' },
-  { id: 'gemini', name: 'Gemini', blurb: 'Google Gemini CLI.' },
+  { id: 'gemini', name: 'Gemini', blurb: 'Google Gemini CLI, for API keys and company accounts.' },
+  { id: 'antigravity', name: 'Antigravity', blurb: 'Google Antigravity CLI, for personal Google accounts.' },
   { id: 'cursor', name: 'Cursor', blurb: 'Cursor agent CLI.' },
   { id: 'hermes', name: 'Hermes', blurb: 'Nous Research Hermes CLI.' },
 ]

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { z } from 'zod'
+import type { ApprovalOutcome, ChatApproval } from '@exe/pty'
 import {
   BROWSER_APP_CLOSED,
   canonicaliseAsset,
@@ -16,7 +17,7 @@ import {
 } from '@exe/protocol'
 import { graphSchema, validateGraph, withStartNode } from '@exe/graph'
 import { writeProgramDescription, type Project } from '@exe/project'
-import { launcherForProfile, type CommandLauncher } from '../infra/launcher.js'
+import { killGroup, launcherForProfile, type CommandLauncher } from '../infra/launcher.js'
 import { buildNodeTypes } from './node-types.js'
 import { CREDENTIAL_KINDS, normaliseScopePattern, type RunRepository } from '@exe/db'
 import type { CredentialVault } from '../vault/vault.js'
@@ -64,6 +65,8 @@ export interface ToolsetDeps {
    * authenticated the same way the agent's own shell is. Absent when the proxy is off.
    */
   proxyEnv?: (sessionId: string | undefined) => Record<string, string> | undefined
+  /** Asks the operator of chat `sessionId` before a dangerous tool runs. Absent, chats get none. */
+  approve?: (sessionId: string, call: Omit<ChatApproval, 'id'>, signal?: AbortSignal) => Promise<ApprovalOutcome>
 }
 
 /**
@@ -165,7 +168,7 @@ const runCommandArgs = z.object({ command: z.string().min(1), backend: z.string(
  *   workflow proposal the operator reviews). Nothing runs.
  * - `dangerous`: starts processes on this machine or a backend. A prompt
  *   injection that reaches one of these runs code, so only an agent the
- *   operator is watching gets them.
+ *   operator is watching gets them, and a chat asks before each call.
  */
 export type ToolAccess = 'read' | 'record' | 'dangerous'
 
@@ -234,10 +237,13 @@ export type ToolName = keyof typeof TOOL_ACCESS
  *   what it found.
  * - `assistant`: the headless workflow assistant. Reads, plus proposing a graph.
  * - `scope`: the headless scope parser. Reads, plus recording the scope.
- * Headless agents read attacker-influenced tool output with nobody approving
- * their calls, so none of them gets a `dangerous` tool.
+ * - `chat`: a chat the operator talks to. Reads, plus recording targets and
+ *   findings, plus running commands and workflows. Its CLI runs headless and
+ *   cannot prompt, so the engine asks the operator in the chat instead.
+ * The other headless agents read attacker-influenced tool output with nobody
+ * approving their calls, so none of them gets a `dangerous` tool.
  */
-export type AgentProfile = 'interactive' | 'workflow' | 'assistant' | 'scope'
+export type AgentProfile = 'interactive' | 'workflow' | 'assistant' | 'scope' | 'chat'
 
 const READ_TOOLS = (Object.keys(TOOL_ACCESS) as ToolName[]).filter((name) => TOOL_ACCESS[name] === 'read')
 
@@ -246,7 +252,13 @@ export const PROFILE_TOOLS: Record<AgentProfile, readonly ToolName[]> = {
   workflow: [...READ_TOOLS, 'set_node_output', 'add_finding', 'update_finding', 'upsert_target'],
   assistant: [...READ_TOOLS, 'propose_workflow'],
   scope: [...READ_TOOLS, 'upsert_target', 'add_scope_rule', 'set_program_description'],
+  chat: [...READ_TOOLS, 'upsert_target', 'add_finding', 'update_finding', 'run_command', 'run_workflow'],
 }
+
+const APPROVAL_PENDING_NEXT =
+  'The operator has not answered yet. Make this same call again, with the same arguments, to keep waiting. It has not run.'
+const APPROVAL_DENIED =
+  'The operator declined this, so it did not run. Do not try it again or work around it; ask what they would like instead.'
 
 /** Default hard cap so a run_command call can never hang the agent. */
 const DEFAULT_COMMAND_TIMEOUT_MS = 120_000
@@ -308,9 +320,25 @@ export class ProjectToolset {
     return { draft: true, kind: asset.kind, value: asset.value, scopeStatus: verdict.status, scopeReason: verdict.reason }
   }
 
+  /** Where an approved call would run, in words the operator knows. A workflow without a backend uses the engagement's default. */
+  private approvalPlace(tool: string, backend: unknown): string | undefined {
+    if (backend === 'local') return 'this machine'
+    if (backend === undefined || backend === '') return tool === 'run_command' ? 'this machine' : undefined
+    const profile = this.deps.project.backends.get(String(backend))
+    if (profile === undefined) throw new Error(`unknown backend: ${String(backend)}`)
+    return profile.name
+  }
+
   async call(name: string, args: Record<string, unknown>, caller: ToolCaller = {}): Promise<unknown> {
     const { project } = this.deps
     const session = this.deps.sessions?.get(caller.sessionId)
+    if (caller.profile === 'chat' && TOOL_ACCESS[name as ToolName] === 'dangerous') {
+      const where = this.approvalPlace(name, args.backend)
+      const call = { tool: name, input: JSON.stringify(args), ...(where === undefined ? {} : { where }) }
+      const outcome = (await this.deps.approve?.(caller.sessionId ?? '', call, caller.signal)) ?? 'denied'
+      if (outcome === 'pending') return { status: 'pending', next: APPROVAL_PENDING_NEXT }
+      if (outcome === 'denied') throw new Error(APPROVAL_DENIED)
+    }
     switch (name) {
       case 'list_targets':
         return project.targets.all().map((t) => ({ id: t.id, kind: t.kind, value: t.value, source: t.source }))
@@ -648,6 +676,7 @@ export class ProjectToolset {
           program: 'sh',
           args: ['-lc', command],
           cwd: project.root,
+          ownGroup: true,
           ...(proxyEnv === undefined ? {} : { env: proxyEnv }),
         })
       } catch (error) {
@@ -670,6 +699,7 @@ export class ProjectToolset {
         settled = true
         clearTimeout(killTimer)
         clearTimeout(graceTimer)
+        if (caller.profile === 'chat') caller.signal?.removeEventListener('abort', stop)
         resolve({ stdout, stderr, exit_code, backend: label })
       }
 
@@ -677,18 +707,27 @@ export class ProjectToolset {
       const killTimer = setTimeout(() => {
         stderr += `\n[run_command timed out after ${timeoutMs}ms]`
         try {
-          child.kill('SIGTERM')
+          killGroup(child, 'SIGTERM')
         } catch {
           /* already gone */
         }
       }, timeoutMs)
       const graceTimer = setTimeout(() => {
         try {
-          child.kill('SIGKILL')
+          killGroup(child, 'SIGKILL')
         } catch {
           /* already gone */
         }
       }, timeoutMs + KILL_GRACE_MS)
+
+      // Stopping a chat's turn drops its call, which must stop the command too.
+      const stop = (): void => {
+        killGroup(child, 'SIGTERM')
+        setTimeout(() => {
+          if (!settled) killGroup(child, 'SIGKILL')
+        }, KILL_GRACE_MS).unref()
+      }
+      if (caller.profile === 'chat') caller.signal?.addEventListener('abort', stop)
 
       child.on('error', (error: Error) => {
         stderr += (stderr === '' ? '' : '\n') + error.message

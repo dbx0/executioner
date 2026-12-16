@@ -7,7 +7,7 @@ import { savedAgents } from './tables.js'
 export type SavedAgentScope = 'local' | 'global'
 
 /** The base CLI a saved agent runs on. */
-export type SavedAgentBase = 'claude' | 'codex' | 'opencode' | 'gemini' | 'cursor' | 'hermes'
+export type SavedAgentBase = 'claude' | 'codex' | 'opencode' | 'gemini' | 'antigravity' | 'cursor' | 'hermes'
 
 /**
  * One sub-agent in a team roster. Mirrors a Claude Code custom subagent: `name`

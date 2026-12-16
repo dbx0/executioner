@@ -4,11 +4,13 @@ import type { LucideIcon } from 'lucide-react'
 import { ChevronRight, TerminalSquare, Plus } from 'lucide-react'
 import { useApp, type Session } from '../../store.js'
 import { buildSubagentTree, anySubtreeWorking } from '../../lib/subagent-tree.js'
+import { isChatAgent } from '../../lib/chat-agents.js'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../components/ui/button.js'
 import { AgentStatusDot } from '../../components/brand/AgentStatusDot.js'
 import { AgentIcon } from '../../components/brand/AgentIcon.js'
 import { SpawnMenu } from '../../components/SpawnMenu.js'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../components/ui/context-menu.js'
 import { SectionLabel } from './SectionLabel.js'
 import { SidebarRow, sidebarRowClass } from './SidebarRow.js'
 import { SubagentChildren } from './SubagentRows.js'
@@ -49,6 +51,8 @@ function AgentRow({ session }: { session: Session }): JSX.Element {
   const setActiveSession = useApp((s) => s.setActiveSession)
   const setActiveView = useApp((s) => s.setActiveView)
   const [collapsed, setCollapsed] = useState(false)
+  const createSession = useApp((s) => s.createSession)
+  const otherMode = session.mode === 'chat' ? 'terminal' : 'chat'
 
   const list = subs ?? []
   // Derive the recursive lineage tree in the component body (never in a
@@ -61,6 +65,8 @@ function AgentRow({ session }: { session: Session }): JSX.Element {
 
   return (
     <div>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
       <div
         className={sidebarRowClass(isActive, 'h-[30px] gap-1 focus-within:ring-[3px] focus-within:ring-ring/50')}
       >
@@ -96,6 +102,15 @@ function AgentRow({ session }: { session: Session }): JSX.Element {
           </button>
         )}
       </div>
+        </ContextMenuTrigger>
+        {isChatAgent(session.agent) && (
+          <ContextMenuContent>
+            <ContextMenuItem onSelect={() => void createSession({ agent: session.agent }, { mode: otherMode })}>
+              {otherMode === 'chat' ? 'Open as Chat' : 'Open as Terminal'}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        )}
+      </ContextMenu>
       {hasSubs && !collapsed && <SubagentChildren nodes={tree} />}
     </div>
   )

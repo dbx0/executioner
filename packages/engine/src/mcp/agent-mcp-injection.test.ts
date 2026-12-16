@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MCP_INJECTABLE_AGENTS,
   MCP_TOKEN_ENV,
+  MCP_URL_ENV,
   buildAgentMcpInjection,
   isMcpInjectableAgent,
 } from './agent-mcp-injection.js'
@@ -43,7 +44,7 @@ function readJson(path: string): WorkspaceConfig {
 
 describe('isMcpInjectableAgent', () => {
   it('is true for agents this module can inject, false otherwise', () => {
-    for (const agent of ['opencode', 'codex', 'gemini', 'cursor']) expect(isMcpInjectableAgent(agent)).toBe(true)
+    for (const agent of ['opencode', 'codex', 'gemini', 'antigravity', 'cursor']) expect(isMcpInjectableAgent(agent)).toBe(true)
     // claude has its own path; hermes has no way to take an MCP server per launch.
     expect(isMcpInjectableAgent('claude')).toBe(false)
     expect(isMcpInjectableAgent('hermes')).toBe(false)
@@ -223,5 +224,29 @@ describe('cursor injection', () => {
       headers: { Authorization: `Bearer \${env:${MCP_TOKEN_ENV}}` },
     })
     expect(readFileSync(path, 'utf8')).not.toContain('tok-abc')
+  })
+
+  it('lets a headless opencode lead delegate to its team only, under the same restrictions', () => {
+    const team = [{ id: 'scout', description: 'd', prompt: 'p' }]
+    const injection = buildAgentMcpInjection('opencode', { headless: true, team, mcp: { port: 1, token: 't', tools: ['list_targets'] } })
+    const { agent } = JSON.parse(injection?.env?.OPENCODE_CONFIG_CONTENT ?? '') as {
+      agent: Record<string, { mode: string; prompt?: string; permission: Record<string, unknown> }>
+    }
+    const lead = agent[OPENCODE_HEADLESS_AGENT]!
+    expect(lead.permission.task).toEqual({ '*': 'deny', scout: 'allow' })
+    expect(agent.scout).toMatchObject({ mode: 'subagent', prompt: 'p' })
+    const { task: _task, ...rest } = lead.permission
+    expect(agent.scout!.permission).toEqual(rest)
+  })
+
+  it('points antigravity at the stdio bridge, keeping the address and token out of the file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'exe-agy-'))
+    const injection = buildAgentMcpInjection('antigravity', { mcp: { port: 4100, token: 'secret-token' }, cwd: dir })
+    const file = readFileSync(join(dir, '.agents', 'mcp_config.json'), 'utf8')
+    expect(JSON.parse(file)).toMatchObject({ mcpServers: { project: { command: process.execPath, args: [expect.stringContaining('stdio-bridge')] } } })
+    expect(file).not.toContain('secret-token')
+    expect(file).not.toContain('4100')
+    expect(injection?.env).toEqual({ [MCP_TOKEN_ENV]: 'secret-token', [MCP_URL_ENV]: 'http://127.0.0.1:4100/mcp' })
+    rmSync(dir, { recursive: true, force: true })
   })
 })

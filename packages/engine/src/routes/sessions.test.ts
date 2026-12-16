@@ -7,7 +7,8 @@ import { NodeRegistry, loadManifests, bundledManifestsDir } from '@exe/nodes'
 import { EventBus } from '../transport/events.js'
 import { Executor } from '../execution/executor.js'
 import { createApp } from '../transport/server.js'
-import { encodeProjectDir, summarizeTranscript } from './sessions.js'
+import { encodeProjectDir } from '../agents/claude-transcript.js'
+import { summarizeTranscript } from './sessions.js'
 
 const TOKEN = 'a'.repeat(40)
 let root: string
@@ -35,6 +36,13 @@ describe('session routes', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { sessions: unknown[] }
     expect(body.sessions).toEqual([])
+  })
+
+  it('lists chats held with any agent, so they can be continued', async () => {
+    project.chats.save('s', { id: 'm', role: 'user', text: 'scan\n it', tools: [], createdAt: 5 })
+    project.chats.setResume('s', 'conv', 'codex')
+    const body = (await (await app.request('/api/sessions', { headers: auth })).json()) as { sessions: unknown[] }
+    expect(body.sessions).toEqual([{ id: 'conv', agent: 'codex', chat: true, title: 'scan it', firstPrompt: 'scan it', messageCount: 1, modifiedAt: 5 }])
   })
 
   it('guards the route behind the bearer token', async () => {

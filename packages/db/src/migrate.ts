@@ -40,6 +40,9 @@ export function migrate(raw: Database): void {
   addColumnIfMissing(raw, 'schedules', 'node_type', 'TEXT')
   addColumnIfMissing(raw, 'schedules', 'node_params', 'TEXT')
   addColumnIfMissing(raw, 'schedules', 'in_scope_only', 'INTEGER NOT NULL DEFAULT 0')
+  addColumnIfMissing(raw, 'chats', 'agent', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing(raw, 'chat_entries', 'thinking', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing(raw, 'chat_entries', 'attachments', "TEXT NOT NULL DEFAULT '[]'")
   dropWorkflowForeignKeys(raw)
 
   const row = raw.prepare('SELECT version FROM schema_version').get() as

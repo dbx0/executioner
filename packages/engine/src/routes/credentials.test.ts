@@ -73,7 +73,7 @@ describe('credentials and the MCP boundary', () => {
   })
 
   it('lets every profile list credentials but only a watched agent raise the pop-up or fill a form', () => {
-    for (const profile of ['workflow', 'assistant', 'scope'] as const) {
+    for (const profile of ['workflow', 'assistant', 'scope', 'chat'] as const) {
       expect(PROFILE_TOOLS[profile]).toContain('list_credentials')
       expect(PROFILE_TOOLS[profile]).not.toContain('request_credential')
       expect(PROFILE_TOOLS[profile]).not.toContain('browser_fill_credential')

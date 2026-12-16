@@ -5,6 +5,7 @@ import type { EngineConnection } from '../../lib/connection.js'
 import { AGENT_LABELS } from '../../lib/agent-labels.js'
 import { AgentStatusDot } from '../../components/brand/AgentStatusDot.js'
 import { Terminal } from '../../components/terminal/Terminal.js'
+import { ChatPane } from '../../components/chat/ChatPane.js'
 import { TeamPanel, isTeamSession } from '../../components/TeamPanel.js'
 
 /**
@@ -36,6 +37,7 @@ function TerminalStatusRow({ session }: { session: Session }): JSX.Element {
 export function TerminalPane({ connection, session }: { connection: EngineConnection; session: Session }): JSX.Element {
   const closeSession = useApp((s) => s.closeSession)
   const pulseSession = useApp((s) => s.pulseSession)
+  if (session.mode === 'chat') return <ChatPane connection={connection} session={session} />
   const shell = session.agent === 'shell'
   return (
     <>

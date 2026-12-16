@@ -8,6 +8,19 @@ export interface LaunchSpec {
    * remote working directory comes from the profile's `workdir`. */
   cwd: string
   env?: Record<string, string>
+  /** Give a local command its own process group, so {@link killGroup} reaches what it starts. */
+  ownGroup?: boolean
+}
+
+/** Signal a child launched with `ownGroup` and everything it started, or just the child where there is no group. */
+export function killGroup(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
+  try {
+    if (process.platform !== 'win32' && child.pid !== undefined) process.kill(-child.pid, signal)
+    else child.kill(signal)
+  } catch {
+    // No such group: a remote client, which is not launched in one.
+    child.kill(signal)
+  }
 }
 
 /**
@@ -97,7 +110,11 @@ export class LocalLauncher implements CommandLauncher {
       this.env !== undefined || spec.env !== undefined
         ? { ...process.env, ...this.env, ...spec.env }
         : undefined
-    return spawn(spec.program, spec.args, { cwd: spec.cwd, ...(merged !== undefined ? { env: merged } : {}) })
+    return spawn(spec.program, spec.args, {
+      cwd: spec.cwd,
+      ...(merged !== undefined ? { env: merged } : {}),
+      ...(spec.ownGroup === true && process.platform !== 'win32' ? { detached: true } : {}),
+    })
   }
 }
 

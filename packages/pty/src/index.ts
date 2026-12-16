@@ -1,3 +1,6 @@
 export * from './session.js'
 export * from './agents.js'
 export * from './registry.js'
+export * from './chat-drivers/types.js'
+export * from './chat-drivers/index.js'
+export * from './chat-session.js'

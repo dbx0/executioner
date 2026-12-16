@@ -26,5 +26,6 @@ describe('tool access classes', () => {
     expect(PROFILE_TOOLS.workflow).toContain('set_node_output')
     expect(PROFILE_TOOLS.assistant).toContain('propose_workflow')
     expect(PROFILE_TOOLS.scope).toEqual(expect.arrayContaining(['upsert_target', 'add_scope_rule', 'set_program_description']))
+    expect(PROFILE_TOOLS.chat).toEqual(expect.arrayContaining(['upsert_target', 'add_finding', 'update_finding', 'run_command']))
   })
 })

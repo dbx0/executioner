@@ -12,12 +12,17 @@
  *   workspace config (`.gemini/settings.json`, `.cursor/mcp.json`). Both CLIs
  *   expand an env var reference in a header, so the file names the token's
  *   variable and never holds the token itself.
+ * - antigravity: the same, in `.agents/mcp_config.json`. It expands no
+ *   variables, so the entry runs stdio-bridge.ts, which reads them itself.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { MCP_TOKEN_ENV, MCP_URL_ENV } from './bridge-env.js'
 import { TOOL_ACCESS, type ToolName } from './toolset.js'
 import { OPENCODE_HEADLESS_AGENT } from '../agents/headless-cli.js'
+import type { OpencodeMember } from '../agents/opencode-agents.js'
 import { engineLog, errorFields } from '../infra/log.js'
 
 export interface McpInjection {
@@ -33,15 +38,17 @@ export interface McpInjection {
   tools?: readonly ToolName[]
 }
 
-/** The env var that carries the scoped token to codex, gemini and cursor. */
-export const MCP_TOKEN_ENV = 'EXECUTIONER_MCP_TOKEN'
+export { MCP_TOKEN_ENV, MCP_URL_ENV }
+
+/** See stdio-bridge.ts. */
+const STDIO_BRIDGE = fileURLToPath(new URL('./stdio-bridge.js', import.meta.url))
 
 /**
  * The agents this module can inject the project MCP into via env/flags. Drives
  * which agent cards show a "Project MCP" toggle. Kept in sync with the cases in
  * `buildAgentMcpInjection` (asserted by its tests).
  */
-export const MCP_INJECTABLE_AGENTS: readonly string[] = ['opencode', 'codex', 'gemini', 'cursor']
+export const MCP_INJECTABLE_AGENTS: readonly string[] = ['opencode', 'codex', 'gemini', 'antigravity', 'cursor']
 
 /** True when `buildAgentMcpInjection` can wire the project MCP into `agent`. */
 export function isMcpInjectableAgent(agent: string): boolean {
@@ -86,27 +93,34 @@ function upsertProjectServer(path: string, server: Record<string, unknown>): boo
 export function buildAgentMcpInjection(
   agent: string,
   input: {
-    /** `tools`, when given, is the only project tools the agent may call. */
-    mcp?: { port: number; token: string; tools?: readonly ToolName[] }
+    /**
+     * `tools`, when given, is the only project tools the agent may call.
+     * `timeoutSec` is how long the agent waits for one, when its default is too short.
+     */
+    mcp?: { port: number; token: string; tools?: readonly ToolName[]; timeoutSec?: number }
     instructionsFiles?: string[]
     /**
      * A run nobody watches: launched as the {@link OPENCODE_HEADLESS_AGENT}
      * agent, which may only read files and call the allowed project tools.
      */
     headless?: boolean
+    /** An opencode team's members, which a headless lead may delegate to under its own restrictions. */
+    team?: readonly OpencodeMember[]
     /** The agent's launch directory, where gemini and cursor read workspace config. */
     cwd?: string
   },
 ): McpInjection | undefined {
-  if (agent === 'codex' || agent === 'gemini' || agent === 'cursor') {
+  if (agent === 'codex' || agent === 'gemini' || agent === 'antigravity' || agent === 'cursor') {
     if (input.mcp === undefined) return undefined
     const url = projectMcpUrl(input.mcp.port)
     const allowed = input.mcp.tools
+    const { timeoutSec } = input.mcp
     const env: Record<string, string> = { [MCP_TOKEN_ENV]: input.mcp.token }
     const tools = allowed ?? (Object.keys(TOOL_ACCESS) as ToolName[])
     if (agent === 'codex') {
       // `-c` values are TOML; a JSON string or string array is valid TOML too.
       const args = ['-c', `mcp_servers.project.url=${JSON.stringify(url)}`, '-c', `mcp_servers.project.bearer_token_env_var="${MCP_TOKEN_ENV}"`]
+      if (timeoutSec !== undefined) args.push('-c', `mcp_servers.project.tool_timeout_sec=${timeoutSec}`)
       if (allowed !== undefined) args.push('-c', `mcp_servers.project.enabled_tools=${JSON.stringify(allowed)}`)
       // Headless exec runs with approval_policy "never", which refuses every
       // MCP call that needs approval; the allowed tools are pre-approved, the
@@ -122,9 +136,18 @@ export function buildAgentMcpInjection(
         httpUrl: url,
         headers: { Authorization: `Bearer $${MCP_TOKEN_ENV}` },
         ...(allowed === undefined ? {} : { includeTools: [...allowed] }),
+        ...(timeoutSec === undefined ? {} : { timeout: timeoutSec * 1000 }),
       }
       if (!upsertProjectServer(join(input.cwd, '.gemini', 'settings.json'), server)) return undefined
       return { env: { ...env, GEMINI_CLI_TRUST_WORKSPACE: 'true' }, tools }
+    }
+    if (agent === 'antigravity') {
+      // The entry is the same on every launch; the token alone decides which
+      // tools it lists. Antigravity gives up on a call after 180 seconds unless
+      // told otherwise, less than an approval and a command may take.
+      const server = { command: process.execPath, args: [STDIO_BRIDGE], timeoutSeconds: 300 }
+      if (!upsertProjectServer(join(input.cwd, '.agents', 'mcp_config.json'), server)) return undefined
+      return { env: { ...env, [MCP_URL_ENV]: url }, tools }
     }
     // cursor expands `${env:VAR}`. Its approval of a server is keyed on the
     // resolved config, token included, so each launch would need approving
@@ -157,6 +180,7 @@ export function buildAgentMcpInjection(
           type: 'remote',
           url: projectMcpUrl(input.mcp.port),
           enabled: true,
+          ...(input.mcp.timeoutSec === undefined ? {} : { timeout: input.mcp.timeoutSec * 1000 }),
           headers: { Authorization: `Bearer ${input.mcp.token}` },
         },
       }
@@ -176,18 +200,26 @@ export function buildAgentMcpInjection(
       // Verified against opencode 1.19 with `opencode debug agent`.
       const projectTools = input.mcp === undefined ? [] : (allowed ?? (Object.keys(TOOL_ACCESS) as ToolName[]))
       config.permission = { '*': 'deny' }
+      const permission = {
+        '*': 'deny',
+        read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny' },
+        glob: 'allow',
+        grep: 'allow',
+        list: 'allow',
+        external_directory: 'deny',
+        ...Object.fromEntries(projectTools.map((tool) => [`project_${tool}`, 'allow'])),
+      }
+      const team = input.team ?? []
       config.agent = {
+        ...Object.fromEntries(
+          team.map(({ id, ...member }) => [id, { mode: 'subagent', ...member, permission }]),
+        ),
         [OPENCODE_HEADLESS_AGENT]: {
           mode: 'primary',
           description: 'Headless Executioner agent node: reads files and calls its project tools only.',
           permission: {
-            '*': 'deny',
-            read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny' },
-            glob: 'allow',
-            grep: 'allow',
-            list: 'allow',
-            external_directory: 'deny',
-            ...Object.fromEntries(projectTools.map((tool) => [`project_${tool}`, 'allow'])),
+            ...permission,
+            ...(team.length === 0 ? {} : { task: { '*': 'deny', ...Object.fromEntries(team.map((m) => [m.id, 'allow'])) } }),
           },
         },
       }

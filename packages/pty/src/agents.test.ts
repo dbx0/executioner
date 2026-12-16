@@ -17,7 +17,7 @@ describe('agentAdapters', () => {
 
   it('exposes an adapter per supported agent', () => {
     expect(Object.keys(agentAdapters).sort()).toEqual(
-      ['claude', 'codex', 'opencode', 'gemini', 'cursor', 'hermes'].sort()
+      ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes'].sort()
     )
   })
 

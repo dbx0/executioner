@@ -5,7 +5,7 @@ import { cors } from 'hono/cors'
 import { graphSchema } from '@exe/graph'
 import type { Project } from '@exe/project'
 import type { NodeRegistry } from '@exe/nodes'
-import { agentAdapters, type PtyRegistry } from '@exe/pty'
+import { agentAdapters, chatDriverFor, ChatSession, type ChatLaunch, type ChatTurn, type PtyRegistry } from '@exe/pty'
 import { newId } from '@exe/protocol'
 import { bearerAuth, isAllowedOrigin, loopbackHostOnly } from './auth.js'
 import { AgentTokenRegistry } from './agent-tokens.js'
@@ -51,6 +51,7 @@ import { savedAgentRoutes } from '../routes/saved-agents.js'
 import { SavedAgentsStore } from '../agents/saved-agents-store.js'
 import { Scheduler } from '../execution/scheduler.js'
 import { terminalRoutes, type TerminalCreator } from '../routes/terminals.js'
+import { persistChatEvents, publishChatStatus } from './chat-ws.js'
 import {
   PROFILE_TOOLS,
   ProjectToolset,
@@ -73,6 +74,11 @@ import { ensureEngagementMemory } from '../agents/agent-memory.js'
 import { CLAUDE_SESSION_MARKERS } from '../agents/agent-env.js'
 import { LaunchCleanup, type DeferCleanup } from '../agents/launch-cleanup.js'
 import { HEADLESS_CLI_RESTRICTION, codexHeadlessFlags, headlessCliLaunch } from '../agents/headless-cli.js'
+import { readTranscript } from '../agents/claude-transcript.js'
+import { attachmentPath } from '../agents/chat-attachments.js'
+import { chatSkills, expandSkills } from '../agents/chat-skills.js'
+import { chatRoutes } from '../routes/chats.js'
+import { CHAT_TOOL_TIMEOUT_SEC, chatLaunch } from '../agents/chat-launch.js'
 import { writeAgentHookConfig } from '../mcp/agent-hook-config.js'
 import { agentHookRoutes } from '../routes/agent-hooks.js'
 import { TranscriptWatchers } from '../infra/transcript-watch.js'
@@ -84,7 +90,7 @@ import {
   buildAgentsPayloadFromMembers,
   type AgentDefinition,
 } from '../agents/agent-team.js'
-import { writeOpencodeTeamAgents } from '../agents/opencode-agents.js'
+import { opencodeTeamMembers, writeOpencodeTeamAgents, type OpencodeMember } from '../agents/opencode-agents.js'
 import type { SavedAgent, SavedAgentMember } from '@exe/db'
 import { teamRoutes } from '../routes/teams.js'
 import { BrowserHostHub } from '../browser/host-hub.js'
@@ -112,6 +118,8 @@ export interface AppOptions {
   agentRunner?: AgentRunner
   createTerminal?: TerminalCreator
   ptyRegistry?: PtyRegistry
+  /** Live chat sessions, shared with the /chat socket the caller attaches. Omitted, agents only open as terminals. */
+  chatSessions?: Map<string, ChatSession>
   /** Filled in by the caller after the http server binds; port may start at 0. */
   connection?: { port: number; token: string }
   /** The scoped tokens issued to spawned agents. Injectable for tests. */
@@ -258,6 +266,7 @@ export function createApp(options: AppOptions): EngineApp {
     // Fresh each call so newly-created custom nodes appear in the assistant's
     // node-type catalog without a restart.
     manifests: () => [...buildManifestMap(options.registry, options.project).values()],
+    approve: async (sessionId, call, signal) => options.chatSessions?.get(sessionId)?.requestApproval(call, signal) ?? 'denied',
     runWorkflow: async (workflowId, targetId, backend) => {
       const result = await runGraphWorkflow(workflowId, targetId, backend)
       return { executionId: result.executionId, status: result.status === 'succeeded' ? 'success' : 'error' }
@@ -396,6 +405,7 @@ export function createApp(options: AppOptions): EngineApp {
     sessionId: string,
     defer: DeferCleanup,
     cwd: string,
+    team?: readonly OpencodeMember[],
   ): McpInjection | undefined => {
     if (connection === undefined) return undefined
     if (agent === 'claude' || !isMcpInjectableAgent(agent)) return undefined
@@ -416,16 +426,22 @@ export function createApp(options: AppOptions): EngineApp {
       }
     }
     const headless = profile !== 'interactive'
-    let mcp: { port: number; token: string; tools?: readonly ToolName[] } | undefined
+    let mcp: { port: number; token: string; tools?: readonly ToolName[]; timeoutSec?: number } | undefined
     if (wired) {
       const issued = issueAgentToken(profile, sessionId)
       defer(issued.revoke)
-      mcp = { port: connection.port, token: issued.token, ...(headless ? { tools: PROFILE_TOOLS[profile] } : {}) }
+      mcp = {
+        port: connection.port,
+        token: issued.token,
+        ...(headless ? { tools: PROFILE_TOOLS[profile] } : {}),
+        ...(profile === 'chat' ? { timeoutSec: CHAT_TOOL_TIMEOUT_SEC } : {}),
+      }
     }
     return buildAgentMcpInjection(agent, {
       ...(mcp !== undefined ? { mcp } : {}),
       ...(instructionsFiles.length > 0 ? { instructionsFiles } : {}),
       ...(headless ? { headless } : {}),
+      ...(team === undefined ? {} : { team }),
       cwd,
     })
   }
@@ -434,11 +450,11 @@ export function createApp(options: AppOptions): EngineApp {
   // and instead reads a working-directory context file (codex/gemini/cursor/
   // hermes → AGENTS.md / GEMINI.md). Written into the agent's launch `cwd` as a
   // managed block that coexists with the user's file and the skills block. The
-  // briefing lists the interactive tools when this agent is wired to the
+  // briefing lists the launch profile's tools when this agent is wired to the
   // project MCP, and is MCP-free otherwise (hermes, or the toggle off).
   // Best-effort and unconditional: context does not depend on the MCP toggle.
   // codex, cursor and hermes share AGENTS.md, so it reflects the last launch.
-  const writeAgentContext = (agent: string, cwd: string): void => {
+  const writeAgentContext = (agent: string, cwd: string, profile: AgentProfile = 'interactive'): void => {
     const filename = contextFileForAgent(agent)
     if (filename === undefined) return
     try {
@@ -446,7 +462,7 @@ export function createApp(options: AppOptions): EngineApp {
       const briefing = buildProjectBriefing(
         options.project,
         memoryDir,
-        projectMcpWired(agent) ? { profile: 'interactive' } : { mcp: false },
+        projectMcpWired(agent) ? { profile } : { mcp: false },
       )
       writeBriefingContextBlock(cwd, filename, briefing)
     } catch (e) {
@@ -557,11 +573,103 @@ export function createApp(options: AppOptions): EngineApp {
         })
       : undefined
 
+  /** The CLI a chat runs: a team's is its lead's. */
+  const chatCliOf = (agent: string): string => (isTeamAgent(agent) ? teamBaseOf(agent) : agent)
+
+  /**
+   * The command for one chat turn. Each turn is its own headless process, so it
+   * gets its own scoped token and temp files, released when the turn ends.
+   */
+  const chatTurnLaunch = (agent: string, id: string, turn: ChatTurn, resume: string | undefined): ChatLaunch => {
+    const cleanup = new LaunchCleanup()
+    try {
+      const isTeam = isTeamAgent(agent)
+      const cli = chatCliOf(agent)
+      const { root } = options.project
+      const prompt = turn.text.includes('/') ? expandSkills(turn.text, chatSkills(cli, root)) : turn.text
+      const files = turn.attachments.map((a) => ({ ...a, path: attachmentPath(root, a.id) ?? '' }))
+      const common = { resume, defer: cleanup.defer, model: turn.model, effort: turn.effort, files }
+      const { argv, env } =
+        cli === 'claude'
+          ? chatLaunch(cli, prompt, {
+              ...common,
+              claude: { ...claudeChatFiles(id, cleanup.defer), ...(isTeam ? { team: resolveTeamAgents(agent) } : {}) },
+            })
+          : chatLaunch(cli, prompt, {
+              ...common,
+              mcp: agentLaunchInjection(
+                cli,
+                'chat',
+                id,
+                cleanup.defer,
+                options.project.root,
+                isTeam ? opencodeTeamMembers(findTeamMembers(agent) ?? []) : undefined,
+              ),
+            })
+      return { argv, ...(env === undefined ? {} : { env }), cleanup: cleanup.run }
+    } catch (e) {
+      cleanup.run()
+      throw e
+    }
+  }
+
+  const claudeChatFiles = (id: string, defer: DeferCleanup): { mcpConfig: string; briefing?: string } => {
+    if (connection === undefined) throw new Error('the engine has no connection')
+    const { mcpConfig } = claudeLaunchFiles(connection.port, 'chat', defer, { id })
+    try {
+      const memoryDir = ensureEngagementMemory(options.project.root, options.project.config.name)
+      return { mcpConfig, briefing: buildProjectBriefing(options.project, memoryDir, { profile: 'chat' }) }
+    } catch (e) {
+      /* launch without the briefing rather than not at all */
+      engineLog.warn('agents', 'Launching without the briefing', { cli: 'claude', ...errorFields(e) })
+      return { mcpConfig }
+    }
+  }
+
   const createTerminal: TerminalCreator | undefined =
     options.createTerminal ??
     (ptyRegistry !== undefined && connection !== undefined
-      ? ({ kind, agent, resume, prompt }) => {
+      ? ({ kind, agent, resume, prompt, mode, model, effort }) => {
           const id = newId()
+          // Chat needs a driver for the agent's structured output. Any other agent
+          // opens as a plain terminal.
+          const chatAgent = agent ?? 'claude'
+          const driver = chatDriverFor(chatCliOf(chatAgent))
+          const { chatSessions } = options
+          if (mode === 'chat' && kind !== 'shell' && driver !== undefined && chatSessions !== undefined) {
+            // A reloaded window restores its chats while this engine still has them
+            // open, maybe mid-turn: hand the same one back.
+            const open = resume === undefined || resume === '' ? undefined : [...chatSessions].find(([, s]) => s.resumeId === resume)
+            if (open !== undefined) return { id: open[0], mode: 'chat' }
+            writeAgentContext(chatCliOf(chatAgent), options.project.root, 'chat')
+            const session = new ChatSession({
+              driver,
+              cwd: options.project.root,
+              unsetEnv: CLAUDE_SESSION_MARKERS,
+              resumeId: resume === '' ? undefined : resume,
+              launch: (turn, resumeId) => chatTurnLaunch(chatAgent, id, turn, resumeId),
+              model,
+              effort,
+            })
+            if (session.resumeId !== undefined) {
+              const { chats, root } = options.project
+              chats.adopt(session.resumeId, id, chatAgent)
+              // The conversation may have been held in a terminal until now.
+              if (chatCliOf(chatAgent) === 'claude' && chats.history(id).length === 0) {
+                for (const message of readTranscript(root, session.resumeId)) chats.save(id, message)
+              }
+            }
+            chatSessions.set(id, session)
+            const persistence = persistChatEvents(id, chatAgent, session, options.project.chats)
+            const status = publishChatStatus(id, session, options.bus)
+            session.onClose(() => {
+              persistence.dispose()
+              status.dispose()
+              chatSessions.delete(id)
+            })
+            if (prompt !== undefined && prompt !== '' && session.resumeId === undefined) session.sendMessage(prompt)
+            return { id, mode: 'chat' }
+          }
           if (kind === 'shell') {
             // A plain interactive shell in the engagement directory.
             const shell = process.env.SHELL ?? (process.platform === 'win32' ? 'powershell.exe' : '/bin/bash')
@@ -571,7 +679,7 @@ export function createApp(options: AppOptions): EngineApp {
               cwd: options.project.root,
               unsetEnv: CLAUDE_SESSION_MARKERS,
             })
-            return { id }
+            return { id, ...(mode === 'chat' ? { mode: 'terminal' as const } : {}) }
           }
           const isTeam = isTeamAgent(agent)
           // A team launches its base CLI (claude or opencode); a plain agent runs
@@ -686,7 +794,7 @@ export function createApp(options: AppOptions): EngineApp {
                 cwd: options.project.root,
                 ...(mcpSpawnEnv !== undefined ? { env: mcpSpawnEnv } : {}),
               })
-              return { id }
+              return { id, ...(mode === 'chat' ? { mode: 'terminal' as const } : {}) }
             }
             // Resume the prior conversation by id. A stale/invalid id makes the CLI
             // exit non-zero, so on POSIX we OR into a fresh launch (`resume || exec
@@ -701,7 +809,7 @@ export function createApp(options: AppOptions): EngineApp {
                 cwd: options.project.root,
                 ...(mcpSpawnEnv !== undefined ? { env: mcpSpawnEnv } : {}),
               })
-              return { id }
+              return { id, ...(mode === 'chat' ? { mode: 'terminal' as const } : {}) }
             }
             const line = `${resumeArgv.map(shQuote).join(' ')} || exec ${freshArgv.map(shQuote).join(' ')}`
             spawn({
@@ -710,7 +818,7 @@ export function createApp(options: AppOptions): EngineApp {
               cwd: options.project.root,
               ...(mcpSpawnEnv !== undefined ? { env: mcpSpawnEnv } : {}),
             })
-            return { id }
+            return { id, ...(mode === 'chat' ? { mode: 'terminal' as const } : {}) }
           } finally {
             if (!spawned) cleanup.run()
           }
@@ -741,6 +849,7 @@ export function createApp(options: AppOptions): EngineApp {
   api.route('/', credentialRoutes(vault))
   api.route('/', agentRoutes())
   api.route('/', agentModelsRoutes())
+  api.route('/', chatRoutes(options.project))
   api.route(
     '/',
     toolRoutes({
@@ -780,7 +889,7 @@ export function createApp(options: AppOptions): EngineApp {
     }),
   )
   if (createTerminal !== undefined) {
-    api.route('/', terminalRoutes(createTerminal))
+    api.route('/', terminalRoutes(createTerminal, (id) => options.chatSessions?.get(id)?.close()))
   }
   if (assistantRunner !== undefined) {
     api.route('/', assistantRoutes({ project: options.project, runner: assistantRunner }))

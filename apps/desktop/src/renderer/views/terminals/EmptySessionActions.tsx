@@ -12,7 +12,7 @@ import {
 } from '../../components/ui/dropdown-menu.js'
 import { AGENT_LABELS } from '../../lib/agent-labels.js'
 
-const AGENT_ORDER = ['claude', 'codex', 'opencode', 'gemini', 'cursor', 'hermes']
+const AGENT_ORDER = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes']
 
 /** Remember the last agent the user picked so re-entering the empty workspace
  *  keeps their choice instead of snapping back to the default. */

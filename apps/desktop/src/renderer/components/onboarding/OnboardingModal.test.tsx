@@ -65,6 +65,7 @@ async function stepToConnection(): Promise<void> {
   fireEvent.click(screen.getByText('Claude'))
   fireEvent.click(screen.getByRole('button', { name: /next/i }))
   fireEvent.click(screen.getByRole('button', { name: /next/i }))
+  fireEvent.click(screen.getByRole('button', { name: /next/i }))
   fireEvent.click(screen.getByText('SSH'))
   fireEvent.click(screen.getByRole('button', { name: /next/i }))
 }
@@ -94,7 +95,7 @@ describe('OnboardingModal', () => {
     await stepToConnection()
 
     expect(screen.getByText('Connection details')).toBeTruthy()
-    expect(screen.getByText('Step 4 of 5')).toBeTruthy()
+    expect(screen.getByText('Step 5 of 6')).toBeTruthy()
     // The whole point: no engagement, no engine, and the fields are still there.
     expect(useApp.getState().client).toBeNull()
     expect(screen.queryByText('Open engagement')).toBeNull()
@@ -168,8 +169,8 @@ describe('OnboardingModal', () => {
     expect(screen.queryByRole('button', { name: /verify/i })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
 
-    // Step 5 is where a workspace takes the verified profile.
-    expect(screen.getByText('Step 5 of 5')).toBeTruthy()
+    // Step 6 is where a workspace takes the verified profile.
+    expect(screen.getByText('Step 6 of 6')).toBeTruthy()
     fireEvent.click(screen.getByText('Open engagement'))
 
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
@@ -274,7 +275,7 @@ describe('OnboardingModal', () => {
     expect(useApp.getState().newEngagementOpen).toBe(true)
     expect(window.executioner.pickFolder).not.toHaveBeenCalled()
     // And the wizard steps aside rather than stacking on top of it.
-    expect(screen.queryByText('Step 5 of 5')).toBeNull()
+    expect(screen.queryByText('Step 6 of 6')).toBeNull()
 
     // Once that modal has made the engagement and closed, the wizard resumes on
     // the same step and stores the profile it was holding.
@@ -284,15 +285,25 @@ describe('OnboardingModal', () => {
     await waitFor(() => expect(useApp.getState().onboardingOpen).toBe(false))
   })
 
-  it('leaves the local path on its four-step engagement flow', async () => {
+  it('leaves the local path on its five-step engagement flow', async () => {
     render(<OnboardingModal />)
     await waitFor(() => expect(screen.getByText('Installed')).toBeTruthy())
     fireEvent.click(screen.getByText('Claude'))
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    expect(screen.getByText('Theme')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    // Right after the theme, so the previews already wear it.
+    const chat = screen.getByRole('button', { name: /^Chat/ })
+    fireEvent.click(chat)
+    expect(chat.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
 
-    expect(screen.getByText('Step 4 of 4')).toBeTruthy()
+    expect(screen.getByText('Step 5 of 5')).toBeTruthy()
     expect(screen.getByText('Engagement')).toBeTruthy()
+
+    // The mode picked on the way is kept however the wizard is left.
+    fireEvent.click(screen.getByRole('button', { name: /skip/i }))
+    expect(useApp.getState().interactionMode).toBe('chat')
   })
 })

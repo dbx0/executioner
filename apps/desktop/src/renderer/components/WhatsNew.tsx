@@ -13,6 +13,10 @@ import {
   type Release,
   type ReleaseMedia,
 } from '../lib/whats-new.js'
+import { ModeCards } from './onboarding/ModeCards.js'
+import { loadInteractionMode, saveInteractionMode } from '../store/persistence.js'
+import { useApp } from '../store.js'
+import type { InteractionMode } from '../store/types.js'
 import { RELEASES } from '../whats-new/releases.js'
 
 function Media({ media }: { media: ReleaseMedia }): JSX.Element {
@@ -39,7 +43,30 @@ function Media({ media }: { media: ReleaseMedia }): JSX.Element {
   )
 }
 
-function ReleaseNotes({ release, heading }: { release: Release; heading: boolean }): JSX.Element {
+/** The version that introduced chat mode. Returning users pick their mode right here. */
+const CHAT_MODE_VERSION = '0.0.12'
+
+/** One-off picker shown under the chat mode release for people who already had the app. */
+function ModePicker(): JSX.Element {
+  const [mode, setMode] = useState<InteractionMode>(() => loadInteractionMode())
+  const choose = (m: InteractionMode): void => {
+    saveInteractionMode(m)
+    useApp.setState({ interactionMode: m })
+    setMode(m)
+  }
+  const agent = useApp((s) => s.defaultAgent)
+  return <ModeCards value={mode} onChange={choose} agent={agent} />
+}
+
+function ReleaseNotes({
+  release,
+  heading,
+  returning = false,
+}: {
+  release: Release
+  heading: boolean
+  returning?: boolean
+}): JSX.Element {
   return (
     <section className="flex flex-col gap-3">
       <div>
@@ -61,6 +88,7 @@ function ReleaseNotes({ release, heading }: { release: Release; heading: boolean
           </ul>
         </div>
       ))}
+      {returning && release.version === CHAT_MODE_VERSION && <ModePicker />}
     </section>
   )
 }
@@ -81,6 +109,8 @@ export function WhatsNew({
   releases?: Release[]
   current?: string
 }): JSX.Element | null {
+  // Read before markSeen below overwrites it: a prior seen version means a returning user.
+  const [returning] = useState(() => readSeenVersion() !== null)
   const [shown, setShown] = useState<Release[]>(() =>
     unseenReleases({ releases, current, seen: readSeenVersion(), returning: isReturningUser() }),
   )
@@ -127,10 +157,10 @@ export function WhatsNew({
       </button>
       {first.media !== undefined && <Media media={first.media} />}
       <div className="scrollbar-sleek flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
-        <ReleaseNotes release={first} heading />
+        <ReleaseNotes release={first} heading returning={returning} />
         {older.map((release) => (
           <div key={release.version} className="border-t border-glass-border pt-5">
-            <ReleaseNotes release={release} heading={false} />
+            <ReleaseNotes release={release} heading={false} returning={returning} />
           </div>
         ))}
       </div>

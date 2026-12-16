@@ -4,19 +4,25 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useApp } from '../../store.js'
 import { OnboardingConnectionStep } from './OnboardingConnectionStep.js'
 import { OnboardingWorkspaceStep } from './OnboardingWorkspaceStep.js'
+import { ModeCards } from './ModeCards.js'
 import { AgentStep, ExecStep, ThemeStep } from './steps.js'
 import { EngagementChoices, FooterStatus, StepBody, WizardFooter } from './parts.js'
 import { empty, type FormState } from '../modals/backends/form-state.js'
 import { Button } from '../ui/button.js'
 import { Dialog, DialogTitle } from '../ui/dialog.js'
+import type { InteractionMode } from '../../store/types.js'
 import { cn } from '../../lib/utils.js'
 
-type StepId = 'agent' | 'theme' | 'exec' | 'engagement' | 'workspace' | 'connection'
+type StepId = 'agent' | 'interaction' | 'theme' | 'exec' | 'engagement' | 'workspace' | 'connection'
 
 const STEP_META: Record<StepId, { title: string; subtitle: string }> = {
   agent: {
     title: 'Default agent',
     subtitle: 'Pick the agent new sessions start with. Only installed CLIs can be chosen.',
+  },
+  interaction: {
+    title: 'Chat or terminal',
+    subtitle: 'Choose how agent sessions open. You can change this any time in Settings.',
   },
   theme: {
     title: 'Theme',
@@ -49,7 +55,7 @@ function subtitleFor(stepId: StepId, hasEngagement: boolean): string {
 
 /**
  * First-launch onboarding: a stepped wizard that sets the default
- * agent, theme, and execution preference, then lands the user in an engagement.
+ * agent, theme, chat or terminal, and execution preference, then lands the user in an engagement.
  * Choosing SSH or Docker adds a final backend-setup step (with a liveness test)
  * that must save before onboarding finishes. Shown once (persisted via the
  * store's onboarding flag); "Skip" or finishing both mark it complete.
@@ -62,7 +68,8 @@ export function OnboardingModal(): JSX.Element | null {
   const setDefaultAgent = useApp((s) => s.setDefaultAgent)
   const defaultExecution = useApp((s) => s.defaultExecution)
   const setDefaultExecution = useApp((s) => s.setDefaultExecution)
-  const completeOnboarding = useApp((s) => s.completeOnboarding)
+  const completeOnboardingBase = useApp((s) => s.completeOnboarding)
+  const setInteractionMode = useApp((s) => s.setInteractionMode)
   const openEngagement = useApp((s) => s.openEngagement)
   const newEngagementOpen = useApp((s) => s.newEngagementOpen)
   const client = useApp((s) => s.client)
@@ -70,6 +77,17 @@ export function OnboardingModal(): JSX.Element | null {
   const [stepIdx, setStepIdx] = useState(0)
   const [availability, setAvailability] = useState<Record<string, boolean> | null>(null)
   const [busy, setBusy] = useState(false)
+  const [interactionMode, setInteractionModeLocal] = useState<InteractionMode>(() => useApp.getState().interactionMode)
+  // The wizard stays mounted, so re-read the stored mode each time it opens; otherwise a
+  // change made in Settings since mount would be reverted on finish or skip.
+  useEffect(() => {
+    if (open) setInteractionModeLocal(useApp.getState().interactionMode)
+  }, [open])
+  // Every way out of the wizard saves the chosen interaction mode first.
+  const completeOnboarding = (): void => {
+    setInteractionMode(interactionMode)
+    completeOnboardingBase()
+  }
 
   // SSH/Docker collect their connection details on their own step, then finish on
   // the backend step (which first opens a workspace, since a backend lives inside
@@ -77,8 +95,8 @@ export function OnboardingModal(): JSX.Element | null {
   const needsBackend = defaultExecution === 'ssh' || defaultExecution === 'docker'
   const kind = defaultExecution === 'docker' ? 'docker' : 'ssh'
   const steps: StepId[] = needsBackend
-    ? ['agent', 'theme', 'exec', 'connection', 'workspace']
-    : ['agent', 'theme', 'exec', 'engagement']
+    ? ['agent', 'theme', 'interaction', 'exec', 'connection', 'workspace']
+    : ['agent', 'theme', 'interaction', 'exec', 'engagement']
   const stepId = steps[Math.min(stepIdx, steps.length - 1)] ?? 'agent'
 
   // The backend details, collected and verified on the connection step. Held here
@@ -195,6 +213,7 @@ export function OnboardingModal(): JSX.Element | null {
         <>
           <StepBody>
             {stepId === 'agent' && <AgentStep availability={availability} value={defaultAgent} onChange={setDefaultAgent} />}
+            {stepId === 'interaction' && <ModeCards value={interactionMode} onChange={setInteractionModeLocal} agent={defaultAgent} />}
             {stepId === 'theme' && <ThemeStep value={theme} onChange={setTheme} />}
             {stepId === 'exec' && <ExecStep value={defaultExecution} onChange={setDefaultExecution} />}
             {stepId === 'engagement' && (

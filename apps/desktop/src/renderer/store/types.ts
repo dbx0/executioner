@@ -56,6 +56,8 @@ export interface Recent {
   lastOpenedAt?: number
 }
 
+export type InteractionMode = 'terminal' | 'chat'
+
 export interface Session {
   id: string
   label: string
@@ -69,6 +71,11 @@ export interface Session {
    * starting the agent blank.
    */
   resume?: string
+  /** How the agent is driven: a PTY terminal (default) or a chat conversation. */
+  mode?: InteractionMode
+  /** The model and effort picked for a chat; absent for the agent's default. */
+  model?: string
+  effort?: string
 }
 
 /** The cheap change hint for an open file: what a stat call reported. */
@@ -205,6 +212,9 @@ export interface PersistedSession {
   agent: string
   title?: string
   resume?: string
+  mode?: InteractionMode
+  model?: string
+  effort?: string
 }
 
 /** The serializable shape of one open file tab, persisted per engagement root. */
@@ -231,6 +241,7 @@ export interface AppState {
   theme: Theme
   /** The agent pre-selected in the launchers, chosen during onboarding. */
   defaultAgent: string | null
+  interactionMode: InteractionMode
   /** The preferred execution backend kind, chosen during onboarding. */
   defaultExecution: ExecutionMode
   /** Whether the first-launch onboarding modal is open. */
@@ -324,6 +335,9 @@ export interface AppState {
   setTheme: (t: Theme) => void
   toggleTheme: () => void
   setDefaultAgent: (id: string) => void
+  setInteractionMode: (m: InteractionMode) => void
+  updateSessionResume: (sessionId: string, resumeId: string) => void
+  updateSessionModel: (sessionId: string, model: string | null, effort: string | null) => void
   setDefaultExecution: (m: ExecutionMode) => void
   /** Open the onboarding modal again (e.g. from Settings). */
   openOnboarding: () => void
@@ -392,7 +406,9 @@ export interface AppState {
   closeEngagement: (root?: string) => void
 
   /** With `into`, fills that empty pane of the active layout instead of opening a new tab. */
-  createSession: (spec: TerminalSpec, opts?: { into?: string }) => Promise<void>
+  createSession: (spec: TerminalSpec, opts?: { into?: string; mode?: InteractionMode; title?: string }) => Promise<void>
+  /** Go to the tab of a past session, opening one that continues it when there is none. */
+  openPastSession: (past: { id: string; agent: string; chat: boolean; title: string }) => Promise<void>
   closeSession: (id: string) => void
   setActiveSession: (id: string) => void
   pulseSession: (id: string) => void

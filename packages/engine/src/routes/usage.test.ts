@@ -14,7 +14,7 @@ import {
   estimateCostUsd,
   normalizeModelForPricing,
 } from './usage.js'
-import { encodeProjectDir } from './sessions.js'
+import { encodeProjectDir } from '../agents/claude-transcript.js'
 
 const TOKEN = 'a'.repeat(40)
 let root: string

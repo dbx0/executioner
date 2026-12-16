@@ -260,6 +260,33 @@ export const assistantMessages = sqliteTable(
   (t) => [index('ix_assistant_messages_conversation').on(t.conversationId)],
 )
 
+/** An agent chat and the agent's own id for the conversation; see {@link chatEntries} for its messages. */
+export const chats = sqliteTable(
+  'chats',
+  {
+    sessionId: text('session_id').primaryKey(),
+    resumeId: text('resume_id').notNull(),
+    agent: text('agent').notNull().default(''),
+  },
+  (t) => [index('ix_chats_resume').on(t.resumeId)],
+)
+
+export const chatEntries = sqliteTable(
+  'chat_entries',
+  {
+    seq: integer('seq').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    messageId: text('message_id').notNull(),
+    role: text('role').notNull(),
+    text: text('text').notNull(),
+    tools: text('tools').notNull(),
+    createdAt: integer('created_at').notNull(),
+    thinking: text('thinking').notNull().default(''),
+    attachments: text('attachments').notNull().default('[]'),
+  },
+  (t) => [unique().on(t.sessionId, t.messageId)],
+)
+
 /** Every table of the project database, in the order schema.ts creates them. */
 export const projectTables = {
   schemaVersion,
@@ -279,6 +306,8 @@ export const projectTables = {
   savedAgents,
   assistantConversations,
   assistantMessages,
+  chats,
+  chatEntries,
 }
 
 /** The user-level database holds only the tables shared by every engagement. */

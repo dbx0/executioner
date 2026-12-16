@@ -296,4 +296,27 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
   created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_assistant_messages_conversation ON assistant_messages(conversation_id);
+
+CREATE TABLE IF NOT EXISTS chats (
+  session_id TEXT PRIMARY KEY,
+  resume_id  TEXT NOT NULL,
+  -- The agent string the chat was opened with, a team's included.
+  agent      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_chats_resume ON chats(resume_id);
+
+CREATE TABLE IF NOT EXISTS chat_entries (
+  seq        INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  role       TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  -- The message's tool calls, as JSON.
+  tools      TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  thinking   TEXT NOT NULL DEFAULT '',
+  -- The files sent with the message, as JSON.
+  attachments TEXT NOT NULL DEFAULT '[]',
+  UNIQUE (session_id, message_id)
+);
 `

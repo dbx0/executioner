@@ -1,6 +1,6 @@
 import type { TeamBase } from '../../../api/saved-agents.js'
 
-export const BASE_AGENTS = ['claude', 'codex', 'opencode', 'gemini', 'cursor', 'hermes'] as const
+export const BASE_AGENTS = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes'] as const
 
 /** A Claude team's members pin to Claude's model aliases. */
 export const TEAM_MEMBER_MODELS = [

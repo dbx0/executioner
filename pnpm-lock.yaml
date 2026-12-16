@@ -48,6 +48,9 @@ importers:
       '@exe/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@exe/pty':
+        specifier: workspace:*
+        version: link:../../packages/pty
       '@fontsource-variable/inter':
         specifier: 5.3.0
         version: 5.3.0

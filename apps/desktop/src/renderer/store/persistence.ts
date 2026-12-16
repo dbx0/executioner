@@ -2,6 +2,7 @@ import type { ItemRef, PaneNode } from '../lib/pane-tree.js'
 import { isKnownTheme, DEFAULT_THEME } from '../lib/themes.js'
 import type {
   DiskBaseline,
+  InteractionMode,
   ExecutionMode,
   BrowserTab,
   FileTab,
@@ -20,6 +21,7 @@ import type {
 const THEME_KEY = 'exe.theme'
 const DEFAULT_AGENT_KEY = 'exe.defaultAgent'
 const DEFAULT_EXEC_KEY = 'exe.defaultExecution'
+const INTERACTION_MODE_KEY = 'exe.interactionMode'
 const ONBOARDED_KEY = 'exe.onboarded'
 const TOURS_SEEN_KEY = 'exe.toursSeen'
 const RIGHT_COLLAPSED_KEY = 'exe.rightSidebarCollapsed'
@@ -73,6 +75,9 @@ export function toPersistedSession(s: Session): PersistedSession {
   const p: PersistedSession = { id: s.id, label: s.label, agent: s.agent }
   if (s.title !== undefined && s.title !== '') p.title = s.title
   if (s.resume !== undefined && s.resume !== '') p.resume = s.resume
+  if (s.mode !== undefined) p.mode = s.mode
+  if (s.model !== undefined) p.model = s.model
+  if (s.effort !== undefined) p.effort = s.effort
   return p
 }
 
@@ -386,6 +391,24 @@ export function saveDefaultExecution(m: ExecutionMode): void {
     localStorage.setItem(DEFAULT_EXEC_KEY, m)
   } catch {
     /* ignore */
+  }
+}
+
+export function loadInteractionMode(): InteractionMode {
+  try {
+    const v = localStorage.getItem(INTERACTION_MODE_KEY)
+    if (v === 'terminal' || v === 'chat') return v
+  } catch {
+    /* storage unavailable */
+  }
+  return 'terminal'
+}
+
+export function saveInteractionMode(m: InteractionMode): void {
+  try {
+    localStorage.setItem(INTERACTION_MODE_KEY, m)
+  } catch {
+    /* storage unavailable */
   }
 }
 
