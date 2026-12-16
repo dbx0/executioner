@@ -18,6 +18,8 @@ import type { McpInjection } from '../mcp/agent-mcp-injection.js'
  *   and the user's config.toml and exec-policy rules ignored, so no
  *   user-configured MCP server or allow rule loads. Auth still comes from
  *   CODEX_HOME. The project server, when wired, exposes only the node's tools.
+ * - notholy: takes codex's flags, so it gets codex's lockdown. Verified against
+ *   notholy 1.0.6.
  * - gemini: `-p` is non-interactive, where anything needing approval is denied.
  *   An admin-tier policy (beats user, workspace and yolo rules) denies every
  *   tool except reading files and the node's project tools, so its shell,
@@ -48,6 +50,7 @@ export const HEADLESS_CLI_RESTRICTION: Record<string, 'restricted' | 'opt-in'> =
   claude: 'restricted',
   opencode: 'restricted',
   codex: 'restricted',
+  notholy: 'restricted',
   gemini: 'restricted',
   antigravity: 'restricted',
   // Headless cursor-agent denies anything that needs approval, but commands a
@@ -263,7 +266,7 @@ export function headlessCliLaunch(
   if (HEADLESS_CLI_RESTRICTION[agent] === 'opt-in' && !options.allowUnrestricted) {
     throw new HeadlessCliRefused(
       `${agent} cannot be limited to read-only tools when it runs headless, so this agent node will not run it. ` +
-        `Pick claude, codex, gemini, antigravity or opencode, or turn on "allow_unrestricted_cli" on the node to accept that ${agent} may run commands.`,
+        `Pick claude, codex, gemini, antigravity, opencode or notholy, or turn on "allow_unrestricted_cli" on the node to accept that ${agent} may run commands.`,
     )
   }
   // hermes takes no project MCP, and an unknown CLI is refused below.
@@ -271,9 +274,10 @@ export function headlessCliLaunch(
   const env = mcp?.env === undefined ? {} : { env: mcp.env }
   switch (agent) {
     case 'codex':
+    case 'notholy':
       // The server's -c flags go before `--`, after which everything is the prompt.
       return {
-        argv: ['codex', 'exec', '--sandbox', 'read-only', ...codexHeadlessFlags(), ...(mcp?.args ?? []), '--', prompt],
+        argv: [agent, 'exec', '--sandbox', 'read-only', ...codexHeadlessFlags(), ...(mcp?.args ?? []), '--', prompt],
         ...env,
       }
     case 'opencode':

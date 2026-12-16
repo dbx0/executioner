@@ -71,7 +71,7 @@ export function runPrompts(
 }
 
 /** The standalone agent CLIs, in the order they are offered. */
-const AGENT_CLIS = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes']
+const AGENT_CLIS = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes', 'notholy']
 
 /**
  * Everything "run an agent" can mean, as one list to choose from: the agent

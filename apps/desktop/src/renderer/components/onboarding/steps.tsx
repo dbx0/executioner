@@ -15,6 +15,7 @@ const AGENTS: { id: string; name: string; blurb: string }[] = [
   { id: 'antigravity', name: 'Antigravity', blurb: 'Google Antigravity CLI, for personal Google accounts.' },
   { id: 'cursor', name: 'Cursor', blurb: 'Cursor agent CLI.' },
   { id: 'hermes', name: 'Hermes', blurb: 'Nous Research Hermes CLI.' },
+  { id: 'notholy', name: 'NotHoly', blurb: 'NotHoly CLI, with abliterated models.' },
 ]
 
 const EXECS: { id: ExecutionMode; name: string; blurb: string; icon: typeof Monitor }[] = [

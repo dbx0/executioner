@@ -55,6 +55,15 @@ describe('headless codex', () => {
   })
 })
 
+describe('headless notholy', () => {
+  it('gets the codex lockdown and project server flags, under its own binary', () => {
+    const { argv, env } = launch('notholy', false, PROJECT_MCP)
+    expect(argv[0]).toBe('notholy')
+    expect(argv.slice(1)).toEqual(launch('codex', false, PROJECT_MCP).argv.slice(1))
+    expect(env).toEqual({ EXECUTIONER_MCP_TOKEN: 'tok' })
+  })
+})
+
 describe('headless gemini', () => {
   it('denies every tool but file reads at the admin tier and loads no user policy, extension or MCP server', () => {
     const { argv, cleanup } = launch('gemini')
@@ -155,7 +164,7 @@ describe('CLIs that cannot be restricted headless', () => {
 
 describe('every agent the node offers', () => {
   it('has a headless restriction verdict', () => {
-    for (const agent of ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes']) {
+    for (const agent of ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes', 'notholy']) {
       expect(HEADLESS_CLI_RESTRICTION[agent]).toBeDefined()
     }
   })

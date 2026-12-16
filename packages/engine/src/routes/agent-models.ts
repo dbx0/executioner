@@ -7,6 +7,7 @@ import { Hono } from 'hono'
  *   - claude      → the `initialize` handshake of its streaming mode, which
  *                   lists the account's models without sending a message.
  *   - codex       → `codex debug models` prints its catalog as JSON.
+ *   - notholy     → `notholy debug models`, in the same format.
  *   - opencode    → its server's model list, or `opencode models` (ids only).
  *   - antigravity → `agy models` prints `id<tab>name` lines.
  * The rest cannot list theirs, so `models` is empty and the client falls back
@@ -198,8 +199,9 @@ export async function listAgentModels(agent: string, probe: ModelProbe = default
       if (models.length > 0) return listed(models, defaultEfforts)
       return { agent, models: CLAUDE_FALLBACK, defaultEfforts: CLAUDE_FALLBACK[0]!.efforts, source: 'known' }
     }
-    case 'codex': {
-      const models = parseCodex(await read('codex', ['debug', 'models']))
+    case 'codex':
+    case 'notholy': {
+      const models = parseCodex(await read(agent, ['debug', 'models']))
       return listed(models, models[0]?.efforts)
     }
     case 'opencode': {

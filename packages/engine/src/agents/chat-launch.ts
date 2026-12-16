@@ -22,14 +22,14 @@ export interface ChatLaunchOptions {
 }
 
 /**
- * The message with its files, in the way the agent can open them. Codex has no
- * file tool in a chat, so it gets text files written out; its images, and all
- * of opencode's files, go through flags instead.
+ * The message with its files, in the way the agent can open them. Codex and
+ * notholy have no file tool in a chat, so they get text files written out;
+ * their images, and all of opencode's files, go through flags instead.
  */
 function promptWithFiles(agent: string, prompt: string, files: NonNullable<ChatLaunchOptions['files']>): string {
   if (files.length === 0 || agent === 'opencode') return prompt
   if (agent === 'gemini') return [prompt, ...files.map((f) => `@${f.path.replaceAll(' ', '\\ ')}`)].join('\n')
-  if (agent === 'codex') {
+  if (agent === 'codex' || agent === 'notholy') {
     const texts = files
       .filter((f) => !f.image)
       .map((f) => {
@@ -86,9 +86,10 @@ export function chatLaunch(agent: string, text: string, options: ChatLaunchOptio
         env: { MCP_TOOL_TIMEOUT: String(CHAT_TOOL_TIMEOUT_SEC * 1000) },
       }
     case 'codex':
+    case 'notholy':
       return {
         argv: [
-          'codex',
+          agent,
           'exec',
           ...(resume === undefined ? [] : ['resume']),
           '--json',

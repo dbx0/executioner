@@ -85,6 +85,7 @@ const AGENT_BINARIES: { id: string; binary: string }[] = [
   { id: 'antigravity', binary: 'agy' },
   { id: 'cursor', binary: 'cursor-agent' },
   { id: 'hermes', binary: 'hermes' },
+  { id: 'notholy', binary: 'notholy' },
 ]
 
 /**

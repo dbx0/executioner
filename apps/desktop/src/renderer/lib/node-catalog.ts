@@ -117,7 +117,7 @@ export const CONTROL_ENTRIES: CatalogEntry[] = [
       {
         name: 'agent',
         type: 'string',
-        oneOf: ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes'],
+        oneOf: ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes', 'notholy'],
         default: 'claude',
         description:
           'Which agent CLI runs this node, headless. Claude captures structured output via MCP; others must print a ```json block for it to be parsed.',
@@ -129,7 +129,7 @@ export const CONTROL_ENTRIES: CatalogEntry[] = [
         type: 'boolean',
         default: false,
         description:
-          'Turn on to run cursor or hermes, whose own shell and file tools cannot be locked down when they run headless. Claude, codex, gemini, antigravity and opencode never need it.',
+          'Turn on to run cursor or hermes, whose own shell and file tools cannot be locked down when they run headless. Claude, codex, gemini, antigravity, opencode and notholy never need it.',
         warning: 'The agent reads target output. A prompt injected there could make cursor or hermes run commands on this machine.',
       },
     ],

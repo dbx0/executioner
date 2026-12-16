@@ -30,6 +30,7 @@ const AGENTS: AgentInfo[] = [
   { id: 'antigravity', name: 'Antigravity', binary: 'agy', blurb: 'Google Antigravity CLI, for personal Google accounts.' },
   { id: 'cursor', name: 'Cursor', binary: 'cursor-agent', blurb: 'Cursor agent CLI.' },
   { id: 'hermes', name: 'Hermes', binary: 'hermes', blurb: 'Nous Research Hermes CLI.' },
+  { id: 'notholy', name: 'NotHoly', binary: 'notholy', blurb: 'NotHoly CLI, with abliterated models.' },
 ]
 
 type CardState = 'checking' | 'working' | 'missing'

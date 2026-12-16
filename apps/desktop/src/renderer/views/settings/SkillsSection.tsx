@@ -23,6 +23,7 @@ const FALLBACK_AGENTS: Array<{ id: string; name: string }> = [
   { id: 'gemini', name: 'Gemini' },
   { id: 'antigravity', name: 'Antigravity' },
   { id: 'cursor', name: 'Cursor' },
+  { id: 'notholy', name: 'NotHoly' },
 ]
 
 function SkillsBody({ client }: { client: AxiosInstance }): JSX.Element {

@@ -3,16 +3,17 @@ import { join } from 'node:path'
 
 /**
  * Context delivery for agents that have no per-launch system-prompt flag and
- * instead read a markdown context file from their working directory. codex, cursor
- * and antigravity read `AGENTS.md`; gemini reads `GEMINI.md`; hermes also reads
- * `AGENTS.md`. claude (`--append-system-prompt`) and opencode (its `instructions`
- * config) deliver context another way, so they map to `undefined` here.
+ * instead read a markdown context file from their working directory. codex, cursor,
+ * antigravity, hermes and notholy read `AGENTS.md`; gemini reads `GEMINI.md`.
+ * claude (`--append-system-prompt`) and opencode (its `instructions` config)
+ * deliver context another way, so they map to `undefined` here.
  */
 const CONTEXT_FILE: Record<string, string> = {
   codex: 'AGENTS.md',
   antigravity: 'AGENTS.md',
   cursor: 'AGENTS.md',
   hermes: 'AGENTS.md',
+  notholy: 'AGENTS.md',
   gemini: 'GEMINI.md',
 }
 

@@ -40,7 +40,7 @@ export function GeneralSection(): JSX.Element {
       </Row>
       <Row
         label="Interaction mode"
-        description="How new agent sessions open. Terminal shows the raw CLI; Chat shows a message-based interface, for Claude, Codex, OpenCode, Gemini and Antigravity."
+        description="How new agent sessions open. Terminal shows the raw CLI; Chat shows a message-based interface, for Claude, Codex, OpenCode, Gemini, Antigravity and NotHoly."
       >
         <Segmented<InteractionMode>
           label="Interaction mode"
