@@ -89,9 +89,15 @@ describe('runnableChoices', () => {
     expect(choices[2]?.prompt).toBe('recon prompt')
   })
 
+  it('keeps saved teams with the teams, wherever they were saved', () => {
+    const mixed = [{ name: 'Strike', agent: 'claude-team:s', prompt: '' }, ...saved]
+    const choices = runnableChoices({ installed: ['claude'], saved: mixed, teams: [teams[0]!] })
+    expect(choices.map((c) => c.name)).toEqual(['Claude', 'Recon', 'Strike', 'Recon & Strike'])
+  })
+
   it('offers every CLI until the installed check has answered', () => {
     expect(runnableChoices({ installed: null, saved: [], teams: [] }).map((c) => c.agent)).toEqual([
-      'claude', 'codex', 'opencode', 'gemini', 'cursor', 'hermes',
+      'claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes',
     ])
   })
 

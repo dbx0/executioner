@@ -1,18 +1,18 @@
 import type { JSX, ReactNode } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useApp } from '../../store.js'
 import { targetsApi, type TargetSummary } from '../../api/targets.js'
 import { backendsApi, type BackendProfile } from '../../api/backends.js'
+import { isTeamAgentString } from '../../api/saved-agents.js'
 import { teamAgentString, type TeamSummary } from '../../api/teams.js'
 import { AGENT_LABELS } from '../../lib/agent-labels.js'
 import { AgentIcon } from '../brand/AgentIcon.js'
+import { AnchoredList } from '../ui/anchored-list.js'
 import { Button } from '../ui/button.js'
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../ui/dialog.js'
 import { Input } from '../ui/input.js'
 import { Spinner } from '../ui/spinner.js'
-import { POPOVER_SURFACE } from '../ui/surface.js'
-import { cn } from '../../lib/utils.js'
 import { Select } from '../ui/select.js'
 import { Switch } from '../ui/switch.js'
 
@@ -71,14 +71,14 @@ export function runPrompts(
 }
 
 /** The standalone agent CLIs, in the order they are offered. */
-const AGENT_CLIS = ['claude', 'codex', 'opencode', 'gemini', 'cursor', 'hermes']
+const AGENT_CLIS = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes']
 
 /**
  * Everything "run an agent" can mean, as one list to choose from: the agent
  * CLIs installed here (all of them until that check has answered), then the
- * saved agents, then the Claude teams. A team is left out when a saved agent
- * already carries its name, and all teams are when Claude is not there to run
- * them.
+ * saved agents, then the teams, saved ones first. A Claude team is left out when
+ * something saved already carries its name, and all of them are when Claude is
+ * not there to run them.
  */
 export function runnableChoices(input: {
   installed: string[] | null
@@ -92,7 +92,8 @@ export function runnableChoices(input: {
   const teams = has('claude')
     ? input.teams.filter((team) => !savedNames.has(team.name)).map((team) => ({ name: team.name, agent: teamAgentString(team.id), prompt: '' }))
     : []
-  return [...clis, ...saved, ...teams]
+  const isTeam = (a: RunnableAgent): boolean => isTeamAgentString(a.agent)
+  return [...clis, ...saved.filter((a) => !isTeam(a)), ...saved.filter(isTeam), ...teams]
 }
 
 /**
@@ -122,6 +123,7 @@ export function RunAgentModal({
   const [backendId, setBackendId] = useState('local')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
+  const searchBox = useRef<HTMLDivElement>(null)
   // Which of `choices` is picked, by position; names can repeat across kinds.
   const [choice, setChoice] = useState('')
   const [perTarget, setPerTarget] = useState(false)
@@ -144,14 +146,11 @@ export function RunAgentModal({
   }, [client])
 
   const selectedIds = useMemo(() => new Set(selected.map((t) => t.id)), [selected])
-  const results = useMemo(() => {
+  const matched = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const all = targets ?? []
-    const matched = (q === '' ? all : all.filter((t) => t.value.toLowerCase().includes(q))).filter(
-      (t) => !selectedIds.has(t.id),
-    )
-    return matched.slice(0, MAX_ROWS)
+    return (targets ?? []).filter((t) => !selectedIds.has(t.id) && t.value.toLowerCase().includes(q))
   }, [targets, query, selectedIds])
+  const results = matched.slice(0, MAX_ROWS)
 
   const addTarget = (t: TargetSummary): void => {
     setSelected((prev) => [...prev, t])
@@ -211,6 +210,7 @@ export function RunAgentModal({
               options={choices.map((c, i) => ({
                 value: String(i),
                 label: c.name,
+                group: isTeamAgentString(c.agent) ? 'Teams' : 'Agents',
                 icon: <AgentIcon agent={c.agent} className="size-4" />,
               }))}
             />
@@ -235,7 +235,7 @@ export function RunAgentModal({
               ))}
             </div>
           )}
-          <div className="relative">
+          <div ref={searchBox} className="relative">
             <Input
               aria-label="Search targets"
               value={query}
@@ -253,7 +253,7 @@ export function RunAgentModal({
             />
             {targets === null && <Spinner size="sm" className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />}
             {open && results.length > 0 && (
-              <div className={cn(POPOVER_SURFACE, 'scrollbar-sleek absolute z-20 mt-1 max-h-56 w-full overflow-auto p-1')}>
+              <AnchoredList anchor={searchBox}>
                 {results.map((t) => (
                   <button
                     key={t.id}
@@ -268,7 +268,12 @@ export function RunAgentModal({
                     <span className="ml-auto text-[11px] text-muted-foreground">{t.kind}</span>
                   </button>
                 ))}
-              </div>
+                {matched.length > results.length && (
+                  <p className="px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                    Showing {results.length} of {matched.length}. Type to narrow.
+                  </p>
+                )}
+              </AnchoredList>
             )}
           </div>
         </Field>

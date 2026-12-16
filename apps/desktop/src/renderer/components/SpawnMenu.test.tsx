@@ -7,7 +7,8 @@ vi.mock('../api/teams.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/teams.js')>()),
   teamsApi: () => ({ list: () => Promise.resolve([{ id: 't1', name: 'Recon & Strike', description: '', members: [] }]) }),
 }))
-vi.mock('../api/saved-agents.js', () => ({
+vi.mock('../api/saved-agents.js', async (original) => ({
+  ...(await original<typeof import('../api/saved-agents.js')>()),
   savedAgentsApi: () => ({ list: () => Promise.resolve([{ id: 's1', name: 'Web AppSec', description: '', agent: 'claude', prompt: 'p', scope: 'global' }]) }),
 }))
 vi.mock('../api/targets.js', () => ({ targetsApi: () => ({ list: () => Promise.resolve([]) }) }))

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AxiosInstance } from 'axios'
 import { useApp } from '../../store.js'
@@ -70,6 +70,14 @@ describe('RunAgentModal, choosing the agent', () => {
     expect(screen.getByText('Run an agent')).toBeTruthy()
     expect(screen.getByRole('combobox', { name: /agent/i })).toBeTruthy()
     expect(screen.getByRole('button', { name: /^run$/i })).toHaveProperty('disabled', true)
+  })
+
+  it('lists agents and teams under their own headings', async () => {
+    Element.prototype.scrollIntoView = () => undefined
+    render(<RunAgentModal choices={[...CHOICES, { name: 'Strike', agent: 'claude-team:s', prompt: '' }]} onClose={() => {}} />)
+    fireEvent.keyDown(screen.getByRole('combobox', { name: /agent/i }), { key: 'Enter' })
+    expect(within(await screen.findByRole('group', { name: 'Agents' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Claude', 'Recon'])
+    expect(within(screen.getByRole('group', { name: 'Teams' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Strike'])
   })
 
   it('names the agent in the header when one was chosen beforehand, with nothing to pick', () => {

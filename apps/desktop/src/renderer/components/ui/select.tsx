@@ -3,12 +3,14 @@ import * as React from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/utils.js'
-import { POPOVER_ITEM, POPOVER_SURFACE } from './surface.js'
+import { POPOVER_ITEM, POPOVER_LABEL, POPOVER_SEPARATOR, POPOVER_SURFACE } from './surface.js'
 
 export interface SelectOption {
   value: string
   label: string
   icon?: React.ReactNode
+  /** The heading to list it under. */
+  group?: string
   disabled?: boolean
 }
 
@@ -76,26 +78,48 @@ export function Select({
           )}
         >
           <SelectPrimitive.Viewport className="scrollbar-sleek max-h-[min(18rem,var(--radix-select-content-available-height))]">
-            {options.map((opt) => (
-              <SelectPrimitive.Item
-                key={opt.value}
-                value={opt.value}
-                {...(opt.disabled === undefined ? {} : { disabled: opt.disabled })}
-                className={cn(
-                  POPOVER_ITEM,
-                  'data-[state=checked]:bg-glass-active data-[state=checked]:font-medium [&_svg]:size-4',
-                )}
-              >
-                {opt.icon}
-                <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
-                <SelectPrimitive.ItemIndicator className="ml-auto">
-                  <Check className="size-3.5" />
-                </SelectPrimitive.ItemIndicator>
-              </SelectPrimitive.Item>
-            ))}
+            {groupsOf(options).map(({ label, options: rows }, i) =>
+              label === undefined ? (
+                rows.map((opt) => <Option key={opt.value} option={opt} />)
+              ) : (
+                <SelectPrimitive.Group key={label}>
+                  {i > 0 && <SelectPrimitive.Separator className={POPOVER_SEPARATOR} />}
+                  <SelectPrimitive.Label className={POPOVER_LABEL}>{label}</SelectPrimitive.Label>
+                  {rows.map((opt) => (
+                    <Option key={opt.value} option={opt} />
+                  ))}
+                </SelectPrimitive.Group>
+              ),
+            )}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>
     </SelectPrimitive.Root>
+  )
+}
+
+/** The options by heading, in the order each heading first appears. */
+function groupsOf(options: SelectOption[]): { label: string | undefined; options: SelectOption[] }[] {
+  const groups = new Map<string | undefined, SelectOption[]>()
+  for (const option of options) groups.set(option.group, [...(groups.get(option.group) ?? []), option])
+  return [...groups].map(([label, rows]) => ({ label, options: rows }))
+}
+
+function Option({ option: opt }: { option: SelectOption }): JSX.Element {
+  return (
+    <SelectPrimitive.Item
+      value={opt.value}
+      {...(opt.disabled === undefined ? {} : { disabled: opt.disabled })}
+      className={cn(
+        POPOVER_ITEM,
+        'data-[state=checked]:bg-glass-active data-[state=checked]:font-medium [&_svg]:size-4',
+      )}
+    >
+      {opt.icon}
+      <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemIndicator className="ml-auto">
+        <Check className="size-3.5" />
+      </SelectPrimitive.ItemIndicator>
+    </SelectPrimitive.Item>
   )
 }
