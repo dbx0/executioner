@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { ChatApproval, ChatAttachment, ChatDecision, ChatDriver, ChatEvent, ChatModelState, ChatState } from './chat-drivers/types.js'
 import type { Subscription } from './session.js'
+import { resolveLaunch } from './windows-launch.js'
 
 /** How long an interrupted agent gets to exit on its own before it is killed. */
 const INTERRUPT_GRACE_MS = 5_000
@@ -219,7 +220,9 @@ export class ChatSession {
       const env: NodeJS.ProcessEnv = { ...process.env, ...launched.env }
       for (const name of unsetEnv ?? []) delete env[name]
       const [command = '', ...args] = launched.argv
-      proc = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      // On Windows an npm shim (dsh.cmd, opencode.cmd) is not a file node can spawn by its bare name.
+      const resolved = resolveLaunch(command, args, env)
+      proc = spawn(resolved.command, resolved.args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (err) {
       cleanup()
       this.fail(`Could not start the agent: ${(err as Error).message}`)
