@@ -17,6 +17,11 @@ const spawnMock = vi.fn((..._args: unknown[]) => {
   return p
 })
 vi.mock('node:child_process', () => ({ spawn: (...a: unknown[]) => spawnMock(...a) }))
+// The session resolves what it spawns the way a terminal does (see resolveLaunch); a test can answer otherwise.
+const resolveMock = vi.fn((command: string, args: string[], _env: Record<string, string | undefined>) => ({ command, args }))
+vi.mock('./windows-launch.js', () => ({
+  resolveLaunch: (command: string, args: string[], env: Record<string, string | undefined>) => resolveMock(command, args, env),
+}))
 
 const driver: ChatDriver = {
   createParser: () => (line) => {
@@ -61,6 +66,8 @@ const argsOf = (call: number) => spawnMock.mock.calls[call]![1]
 beforeEach(() => {
   procs.length = 0
   spawnMock.mockClear()
+  resolveMock.mockClear()
+  resolveMock.mockImplementation((command, args) => ({ command, args }))
   cleanup.mockClear()
 })
 afterEach(() => void vi.unstubAllEnvs())
@@ -166,6 +173,17 @@ describe('ChatSession', () => {
     const { env } = spawnMock.mock.calls[0]![2] as { env: Record<string, string> }
     expect(env.OWN).toBe('1')
     expect(env).not.toHaveProperty('MARKER')
+  })
+
+  it('spawns the command a terminal would, so an npm shim starts on Windows too', async () => {
+    // What resolveLaunch makes of a shim: node with the shim's script, then the arguments.
+    resolveMock.mockImplementationOnce((command, args) => ({ command: 'node.exe', args: ['cli.js', command, ...args] }))
+    const { session } = make()
+    session.sendMessage('hi')
+    // The bare command, the arguments after it, and the environment it will run with.
+    expect(resolveMock).toHaveBeenCalledWith('agent', ['hi'], expect.any(Object))
+    expect(spawnMock.mock.calls[0]!.slice(0, 2)).toEqual(['node.exe', ['cli.js', 'agent', 'hi']])
+    await finish(procs[0]!, 0, 'text:x\n')
   })
 
   it('close stops the agent and releases the launch right away', () => {
