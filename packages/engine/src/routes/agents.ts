@@ -21,7 +21,7 @@ export interface AgentDescriptor {
 
 /**
  * The canonical agent list. Mirrors packages/pty agentAdapters (claude, codex,
- * opencode, gemini, antigravity, cursor, hermes). "claude-team" is intentionally absent — it
+ * opencode, gemini, antigravity, dsh, cursor, hermes). "claude-team" is intentionally absent — it
  * is a Claude team preset, not a separate CLI.
  */
 export const AGENTS: AgentDescriptor[] = [
@@ -30,6 +30,7 @@ export const AGENTS: AgentDescriptor[] = [
   { id: 'opencode', name: 'OpenCode', binary: 'opencode' },
   { id: 'gemini', name: 'Gemini', binary: 'gemini' },
   { id: 'antigravity', name: 'Antigravity', binary: 'agy' },
+  { id: 'dsh', name: 'DeepSeek Harness', binary: 'dsh' },
   { id: 'cursor', name: 'Cursor', binary: 'cursor-agent' },
   { id: 'hermes', name: 'Hermes', binary: 'hermes' },
 ]

@@ -67,6 +67,8 @@ export function chatSkills(cli: string, root: string, home: string = homedir()):
     gemini: () => [...skillsIn(join(home, '.gemini', 'skills'), false), ...skillsIn(shared, false)],
   }
   own.antigravity = own.gemini!
+  // dsh keeps the user's skills under its harness home, and like the others reads `~/.agents/skills`.
+  own.dsh = () => [...skillsIn(join(process.env.DSH_HOME ?? join(home, '.dsh'), 'skills'), false), ...skillsIn(shared, false)]
   const all = [
     ...discoverSkills(readSkillsConfig(root).folder).map((s) => ({ ...s, native: false })),
     ...skillsIn(join(root, '.claude', 'skills'), claude),

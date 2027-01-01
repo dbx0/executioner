@@ -13,6 +13,7 @@ const AGENTS: { id: string; name: string; blurb: string }[] = [
   { id: 'opencode', name: 'OpenCode', blurb: 'Open-source coding agent.' },
   { id: 'gemini', name: 'Gemini', blurb: 'Google Gemini CLI, for API keys and company accounts.' },
   { id: 'antigravity', name: 'Antigravity', blurb: 'Google Antigravity CLI, for personal Google accounts.' },
+  { id: 'dsh', name: 'DeepSeek Harness', blurb: 'DeepSeek Harness CLI (dsh), on a DeepSeek API key.' },
   { id: 'cursor', name: 'Cursor', blurb: 'Cursor agent CLI.' },
   { id: 'hermes', name: 'Hermes', blurb: 'Nous Research Hermes CLI.' },
 ]

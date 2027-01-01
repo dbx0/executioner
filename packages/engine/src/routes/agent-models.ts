@@ -40,6 +40,15 @@ const CLAUDE_FALLBACK: AgentModel[] = ['opus', 'fable', 'sonnet', 'haiku'].map((
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
 }))
 
+/** The effort levels dsh takes for a model, lowest first. */
+const DSH_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * What dsh runs on when its headless profile is left as shipped: DeepSeek's API route on the user's key,
+ * whose two models it names `provider/model`. It lists no models from the command line.
+ */
+const DSH_FALLBACK: AgentModel[] = ['deepseek-flash', 'deepseek-v4-pro'].map((id) => ({ id: `deepseek-official/${id}`, label: id, efforts: DSH_EFFORTS }))
+
 /**
  * Asks Claude for its models. Hooks are off: this is not a session of the
  * user's, and theirs may have effects.
@@ -209,6 +218,8 @@ export async function listAgentModels(agent: string, probe: ModelProbe = default
     }
     case 'antigravity':
       return listed(parseAntigravity(await read('agy', ['models'])))
+    case 'dsh':
+      return { agent, models: DSH_FALLBACK, defaultEfforts: DSH_EFFORTS, source: 'known' }
     default:
       // gemini / cursor / hermes don't expose a parseable model list.
       return listed([])

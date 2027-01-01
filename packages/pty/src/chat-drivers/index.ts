@@ -1,6 +1,7 @@
 import { antigravityDriver } from './antigravity.js'
 import { claudeDriver } from './claude.js'
 import { codexDriver } from './codex.js'
+import { dshDriver } from './dsh.js'
 import { geminiDriver } from './gemini.js'
 import { opencodeDriver } from './opencode.js'
 import type { ChatDriver } from './types.js'
@@ -11,6 +12,7 @@ const CHAT_DRIVERS = new Map<string, ChatDriver>([
   ['opencode', opencodeDriver],
   ['gemini', geminiDriver],
   ['antigravity', antigravityDriver],
+  ['dsh', dshDriver],
 ])
 
 /** The chat driver for an agent CLI, or undefined when it can only run in a terminal. */

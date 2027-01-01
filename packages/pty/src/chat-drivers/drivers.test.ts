@@ -9,7 +9,7 @@ const read = (agent: string, turnId: string, lines: unknown[]): ChatAgentEvent[]
 }
 
 it('offers chat for the agents with structured output only', () => {
-  expect(Object.keys(agentAdapters).filter((a) => chatDriverFor(a) !== undefined)).toEqual(['claude', 'codex', 'opencode', 'gemini', 'antigravity'])
+  expect(Object.keys(agentAdapters).filter((a) => chatDriverFor(a) !== undefined)).toEqual(['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'dsh'])
   expect(chatDriverFor('constructor')).toBeUndefined()
 })
 
@@ -142,5 +142,63 @@ describe('antigravity chat parser', () => {
       { type: 'failure', message: 'no quota' },
     ])
     expect(read('antigravity', 't', [{ event: 'result', result: { status: 'SUCCESS', response: 'ok' } }])).toEqual([])
+  })
+})
+
+describe('dsh chat parser', () => {
+  // Captured from `dsh --profile headless --json`, trimmed.
+  const run = [
+    { type: 'session', sessionId: 'session-0a77', cwd: 'C:\\work' },
+    { type: 'status', phase: 'turn_start', turn: 1 },
+    { type: 'status', phase: 'step_start', turn: 1, step: 1 },
+    { type: 'thinking', text: '' },
+    { type: 'tool_call', callId: 'call_00_a', tool: 'glob', input: { pattern: '*' } },
+    { type: 'tool_result', callId: 'call_00_a', status: 'completed', result: 'alpha.txt\nbeta.txt' },
+    { type: 'status', phase: 'step_end', turn: 1, step: 1, usage: { inputTokens: 6339, outputTokens: 37 } },
+    { type: 'status', phase: 'step_start', turn: 1, step: 2 },
+    { type: 'thinking', text: 'The current directory contains alpha.txt and beta.txt.' },
+    { type: 'text', text: 'The files are: alpha.txt, beta.txt' },
+    { type: 'status', phase: 'turn_end', turn: 1, reason: { kind: 'completed' } },
+    { type: 'final', sessionId: 'session-0a77', reason: { kind: 'completed' }, text: 'The files are: alpha.txt, beta.txt' },
+  ]
+
+  it('maps steps to messages, tools and the session, without repeating the final answer', () => {
+    expect(read('dsh', 't', run)).toEqual([
+      { type: 'session', resumeId: 'session-0a77' },
+      { type: 'tool-start', id: 't-call_00_a', messageId: 't-1-1', tool: 'glob', input: '{"pattern":"*"}' },
+      { type: 'tool-end', id: 't-call_00_a', output: 'alpha.txt\nbeta.txt' },
+      { type: 'thinking-delta', id: 't-1-2', text: 'The current directory contains alpha.txt and beta.txt.' },
+      { type: 'message-delta', id: 't-1-2', text: 'The files are: alpha.txt, beta.txt' },
+    ])
+  })
+
+  it('names MCP tools after their server, reports failed calls by their reason, and adds what a cut text block lost', () => {
+    expect(
+      read('dsh', 't', [
+        { type: 'status', phase: 'step_start', turn: 1, step: 1 },
+        { type: 'tool_call', callId: 'c1', tool: 'mcp__project__run_command', input: '{"command":"id"}' },
+        { type: 'tool_result', callId: 'c1', status: 'error', result: 'Error: Operator denied the command', error: { name: 'McpError', code: 'DENIED' } },
+        { type: 'tool_call', callId: 'c2', tool: 'write', input: { file_path: 'x' } },
+        { type: 'tool_result', callId: 'c2', status: 'error', result: 'Error: [sandbox: file access denied under read-only mode]\n[escalation available]', error: { name: 'FsError', code: 'FS_SANDBOX_DENIED' } },
+        { type: 'text', text: 'No, both were refused. See' },
+        { type: 'final', sessionId: 's', reason: { kind: 'completed' }, text: 'No, both were refused. See the two errors above.' },
+      ]),
+    ).toEqual([
+      { type: 'tool-start', id: 't-c1', messageId: 't-1-1', tool: 'project.run_command', input: '{"command":"id"}' },
+      { type: 'tool-end', id: 't-c1', output: '', error: 'Operator denied the command' },
+      { type: 'tool-start', id: 't-c2', messageId: 't-1-1', tool: 'write', input: '{"file_path":"x"}' },
+      { type: 'tool-end', id: 't-c2', output: '[escalation available]', error: '[sandbox: file access denied under read-only mode]' },
+      { type: 'message-delta', id: 't-1-1', text: 'No, both were refused. See' },
+      { type: 'message-delta', id: 't-1-1', text: ' the two errors above.' },
+    ])
+  })
+
+  it('reports a turn that did not complete, once, and the errors dsh prints as events', () => {
+    const over = { type: 'final', sessionId: 's', reason: { kind: 'error', error: { message: 'no quota' } }, text: '' }
+    expect(read('dsh', 't', [{ type: 'status', phase: 'turn_end', turn: 1, reason: { kind: 'error', error: { message: 'no quota' } } }, over])).toEqual([
+      { type: 'failure', message: 'dsh ended the turn: error: no quota' },
+    ])
+    expect(read('dsh', 't', [over])).toEqual([{ type: 'failure', message: 'dsh ended the turn: error: no quota' }])
+    expect(read('dsh', 't', [{ type: 'error', message: 'session "s" does not exist' }])).toEqual([{ type: 'failure', message: 'session "s" does not exist' }])
   })
 })

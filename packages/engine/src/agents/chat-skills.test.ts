@@ -39,6 +39,16 @@ describe('chatSkills', () => {
     expect(names('claude')).toEqual(['claude-one', 'project'])
     expect(names('codex')).toEqual(['linked', 'project'])
     expect(names('antigravity')).toEqual(['project'])
+    expect(names('dsh')).toEqual(['project'])
+  })
+
+  it('finds dsh’s own skills under DSH_HOME when it is set, ahead of its folder in the home directory', () => {
+    vi.stubEnv('DSH_HOME', join(dir, 'dsh-home'))
+    skill(join(home, '.dsh', 'skills', 'home-one'), 'home-one')
+    skill(join(dir, 'dsh-home', 'skills', 'd'), 'dsh-one')
+    skill(join(home, '.agents', 'skills', 's'), 'shared')
+    skill(join(root, '.agents', 'skills', 'p'), 'project')
+    expect(names('dsh')).toEqual(['dsh-one', 'project', 'shared'])
   })
 
   it('names the skills of enabled Claude plugins the way Claude does', () => {
