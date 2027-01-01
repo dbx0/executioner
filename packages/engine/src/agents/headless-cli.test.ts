@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { HEADLESS_CLI_RESTRICTION, HeadlessCliRefused, OPENCODE_HEADLESS_AGENT, headlessCliLaunch } from './headless-cli.js'
+import { DSH_LOCKED_DOWN_PLUGINS, HEADLESS_CLI_RESTRICTION, HeadlessCliRefused, OPENCODE_HEADLESS_AGENT, dshLaunch, headlessCliLaunch, splitDshModel } from './headless-cli.js'
 import { LaunchCleanup } from './launch-cleanup.js'
 import type { McpInjection } from '../mcp/agent-mcp-injection.js'
 
@@ -153,9 +153,63 @@ describe('CLIs that cannot be restricted headless', () => {
   })
 })
 
+describe('headless dsh', () => {
+  /** The patch a launch wrote. */
+  const patchOf = (argv: string[]): string => readFileSync(after(argv, '--patch') ?? '', 'utf8')
+
+  it('runs the headless profile read-only with no approval, its shells, web tools and sub-agents off', () => {
+    const { argv, env, cleanup } = launch('dsh')
+    expect(argv.slice(0, 4)).toEqual(['dsh', '--profile', 'headless', '--patch'])
+    expect(argv).not.toContain('--json')
+    expect(after(argv, '--permission-mode')).toBe('read-only')
+    expect(after(argv, '--approval-policy')).toBe('never')
+    // The prompt is text, even when it starts with a dash.
+    expect(argv.slice(-2)).toEqual(['--', 'summarise {{ target }}'])
+    expect(env).toBeUndefined()
+    const patch = patchOf(argv)
+    for (const id of DSH_LOCKED_DOWN_PLUGINS) expect(patch).toContain(`- id: ${id}\n  disabled: true`)
+    expect(patch).not.toContain('agent-default-model')
+    cleanup.run()
+    expect(existsSync(dirname(after(argv, '--patch') ?? ''))).toBe(false)
+  })
+
+  it('writes the project server into the patch by the name of its token variable, never the token', () => {
+    const mcp: McpInjection = { env: { EXECUTIONER_MCP_TOKEN: 'tok', EXECUTIONER_MCP_URL: 'http://127.0.0.1:4321/mcp' }, tools: ['list_targets'] }
+    const { argv, env, cleanup } = launch('dsh', false, mcp)
+    expect(env).toEqual(mcp.env)
+    const patch = patchOf(argv)
+    expect(patch).toContain('    - id: executioner-project-mcp')
+    expect(patch).toContain("      name: '@deepseek-ai/dsh-mcp-client'")
+    expect(patch).toContain('        url: http://127.0.0.1:4321/mcp')
+    expect(patch).toContain(`          Authorization: !!js "'Bearer ' + process.env.EXECUTIONER_MCP_TOKEN"`)
+    expect(patch).not.toContain('tok')
+    cleanup.run()
+  })
+
+  it('writes the model and effort out in full, as a DeepSeek model or one of another provider', () => {
+    const cleanup = new LaunchCleanup()
+    const { argv } = dshLaunch('x', cleanup.defer, undefined, { model: 'deepseek-official/deepseek-v4-pro', effort: 'high', outputFormat: 'json', resume: 'session-1' })
+    expect(argv).toContain('--json')
+    expect(after(argv, '--session-id')).toBe('session-1')
+    expect(patchOf(argv)).toContain(
+      ['- id: agent-default-model', '  config:', '    provider: deepseek-official', '    model: deepseek-v4-pro', '    reasoningEffort: high'].join('\n')
+    )
+    // An effort alone names the shipped default model.
+    expect(patchOf(dshLaunch('x', cleanup.defer, undefined, { effort: 'low' }).argv)).toContain(
+      ['    model: deepseek-flash', '    reasoningEffort: low'].join('\n')
+    )
+    expect(splitDshModel('deepseek-v4-pro')).toEqual(['deepseek-official', 'deepseek-v4-pro'])
+    expect(splitDshModel('openrouter/anthropic/claude-x')).toEqual(['openrouter', 'anthropic/claude-x'])
+    expect(() => splitDshModel('a b')).toThrow(/Not a model/)
+    expect(() => splitDshModel('x\n  disabled: true')).toThrow(/Not a model/)
+    expect(() => dshLaunch('x', cleanup.defer, undefined, { effort: 'high\nx' })).toThrow(/Not an effort/)
+    cleanup.run()
+  })
+})
+
 describe('every agent the node offers', () => {
   it('has a headless restriction verdict', () => {
-    for (const agent of ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'cursor', 'hermes']) {
+    for (const agent of ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'dsh', 'cursor', 'hermes']) {
       expect(HEADLESS_CLI_RESTRICTION[agent]).toBeDefined()
     }
   })

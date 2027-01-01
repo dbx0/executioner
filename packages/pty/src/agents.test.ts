@@ -17,8 +17,23 @@ describe('agentAdapters', () => {
 
   it('exposes an adapter per supported agent', () => {
     expect(Object.keys(agentAdapters).sort()).toEqual(
-      ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'cursor', 'hermes'].sort()
+      ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'dsh', 'cursor', 'hermes'].sort()
     )
+  })
+
+  it('builds dsh argv (interactive, headless, resume, empty)', () => {
+    const a = agentAdapters.dsh!
+    expect(a.buildArgv({ prompt: 'scan', headless: false })).toEqual(['dsh', '--profile', 'headless', '--', 'scan'])
+    expect(a.buildArgv({ prompt: 'scan', headless: true })).toEqual(['dsh', '--profile', 'headless', '--', 'scan'])
+    expect(a.buildArgv({ prompt: '', headless: false, resume: 's-1' })).toEqual([
+      'dsh',
+      '--profile',
+      'headless',
+      '--session-id',
+      's-1',
+      '-',
+    ])
+    expect(a.buildArgv({ prompt: '', headless: false })).toEqual(['dsh', '--profile', 'headless', '-'])
   })
 
   it('builds opencode argv (interactive, headless, resume, empty)', () => {

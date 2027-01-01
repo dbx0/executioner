@@ -14,6 +14,9 @@
  *   variable and never holds the token itself.
  * - antigravity: the same, in `.agents/mcp_config.json`. It expands no
  *   variables, so the entry runs stdio-bridge.ts, which reads them itself.
+ * - dsh: a `--patch` overlay, written by its launch (see dshLaunch), whose
+ *   project server row reads the token from the environment the way the
+ *   gemini and cursor entries do.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -48,7 +51,7 @@ const STDIO_BRIDGE = fileURLToPath(new URL('./stdio-bridge.js', import.meta.url)
  * which agent cards show a "Project MCP" toggle. Kept in sync with the cases in
  * `buildAgentMcpInjection` (asserted by its tests).
  */
-export const MCP_INJECTABLE_AGENTS: readonly string[] = ['opencode', 'codex', 'gemini', 'antigravity', 'cursor']
+export const MCP_INJECTABLE_AGENTS: readonly string[] = ['opencode', 'codex', 'gemini', 'antigravity', 'dsh', 'cursor']
 
 /** True when `buildAgentMcpInjection` can wire the project MCP into `agent`. */
 export function isMcpInjectableAgent(agent: string): boolean {
@@ -155,6 +158,12 @@ export function buildAgentMcpInjection(
     const server = { url, headers: { Authorization: `Bearer \${env:${MCP_TOKEN_ENV}}` } }
     if (!upsertProjectServer(join(input.cwd, '.cursor', 'mcp.json'), server)) return undefined
     return { env, args: ['--approve-mcps'], tools }
+  }
+  if (agent === 'dsh') {
+    if (input.mcp === undefined) return undefined
+    // The launch writes dsh's project server row from these two variables, so the token never reaches a file.
+    const env = { [MCP_TOKEN_ENV]: input.mcp.token, [MCP_URL_ENV]: projectMcpUrl(input.mcp.port) }
+    return { env, tools: input.mcp.tools ?? (Object.keys(TOOL_ACCESS) as ToolName[]) }
   }
   if (agent === 'opencode') {
     // opencode reads inline config JSON from OPENCODE_CONFIG_CONTENT and merges

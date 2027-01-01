@@ -36,7 +36,7 @@ In Executioner every engagement is a workspace with its own scope, targets, find
 
 ### Agent teams that share notes
 
-Launch Claude Code, Codex, Gemini, Antigravity, Cursor, OpenCode or Hermes straight into an engagement. Each one arrives already briefed and already connected to the engagement's scope, targets, findings and workflows, so a recon agent's subdomains are there for the exploit agent five minutes later.
+Launch Claude Code, Codex, Gemini, Antigravity, DeepSeek Harness, Cursor, OpenCode or Hermes straight into an engagement. Each one arrives already briefed and already connected to the engagement's scope, targets, findings and workflows, so a recon agent's subdomains are there for the exploit agent five minutes later.
 
 One click starts a whole team. Recon & Strike enumerates, scans, exploits and writes the report, Web AppSec covers the OWASP surface, and Code Audit reviews a codebase. The sidebar shows each sub-agent's status as it works, and you get a notification when one needs your input.
 
@@ -163,6 +163,7 @@ The network traffic comes from two places you control: your tools and the embedd
 <td align="center"><img src="docs/assets/agents/codex.svg" alt="" width="48" height="48" /><br/><b>Codex</b></td>
 <td align="center"><img src="docs/assets/agents/gemini.svg" alt="" width="48" height="48" /><br/><b>Gemini</b></td>
 <td align="center"><img src="docs/assets/agents/antigravity.svg" alt="" width="48" height="48" /><br/><b>Antigravity</b></td>
+<td align="center"><img src="docs/assets/agents/deepseek.svg" alt="" width="48" height="48" /><br/><b>DeepSeek Harness</b></td>
 <td align="center"><img src="docs/assets/agents/cursor.svg" alt="" width="48" height="48" /><br/><b>Cursor</b></td>
 <td align="center"><img src="docs/assets/agents/opencode.svg" alt="" width="48" height="48" /><br/><b>OpenCode</b></td>
 <td align="center"><img src="docs/assets/agents/hermes.svg" alt="" width="48" height="48" /><br/><b>Hermes</b></td>
@@ -221,7 +222,9 @@ You can also grab the build for your platform from the [latest release](https://
 | Windows | `-setup.exe` |
 | Linux | `.AppImage` or `.deb` |
 
-Then install at least one agent CLI (Claude Code, Codex, Gemini, Antigravity, Cursor, OpenCode or Hermes) and the tools you plan to run. The onboarding walks you through the rest and tells you which tools are missing.
+Then install at least one agent CLI (Claude Code, Codex, Gemini, Antigravity, DeepSeek Harness, Cursor, OpenCode or Hermes) and the tools you plan to run. The onboarding walks you through the rest and tells you which tools are missing.
+
+DeepSeek Harness is installed with `npm i -g @deepseek-ai/dsh`. Executioner runs its headless profile, which takes the DeepSeek API key from `DEEPSEEK_API_KEY` or `~/.dsh/.env`.
 
 ## Use it responsibly
 

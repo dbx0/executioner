@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { listAgentModels, parseModelLines, type ModelProbe } from './agent-models.js'
 
 const answer =
@@ -70,6 +70,21 @@ describe('agent-models', () => {
       { id: 'g-4', label: 'G 4', efforts: ['low', 'high', 'xhigh'] },
       { id: 'orchestrator', label: 'Orchestrator (Carbon)', efforts: [] },
     ])
+  })
+
+  it('names the two models dsh ships with, and their efforts, without asking the CLI', async () => {
+    const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+    const probe = vi.fn(answer(null))
+    expect(await listAgentModels('dsh', probe)).toEqual({
+      agent: 'dsh',
+      models: [
+        { id: 'deepseek-official/deepseek-flash', label: 'deepseek-flash', efforts },
+        { id: 'deepseek-official/deepseek-v4-pro', label: 'deepseek-v4-pro', efforts },
+      ],
+      defaultEfforts: efforts,
+      source: 'known',
+    })
+    expect(probe).not.toHaveBeenCalled()
   })
 
   it('returns no models for agents that cannot be enumerated', async () => {

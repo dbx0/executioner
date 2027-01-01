@@ -28,6 +28,7 @@ const AGENTS: AgentInfo[] = [
   { id: 'opencode', name: 'OpenCode', binary: 'opencode', blurb: 'Open-source coding agent.' },
   { id: 'gemini', name: 'Gemini', binary: 'gemini', blurb: 'Google Gemini CLI, for API keys and company accounts.' },
   { id: 'antigravity', name: 'Antigravity', binary: 'agy', blurb: 'Google Antigravity CLI, for personal Google accounts.' },
+  { id: 'dsh', name: 'DeepSeek Harness', binary: 'dsh', blurb: 'DeepSeek Harness CLI (dsh), on a DeepSeek API key.' },
   { id: 'cursor', name: 'Cursor', binary: 'cursor-agent', blurb: 'Cursor agent CLI.' },
   { id: 'hermes', name: 'Hermes', binary: 'hermes', blurb: 'Nous Research Hermes CLI.' },
 ]

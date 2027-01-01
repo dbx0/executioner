@@ -107,6 +107,19 @@ export const agentAdapters: Record<string, AgentAdapter> = {
           ? ['hermes', '--tui']
           : ['hermes', 'chat', `--query=${prompt}`, '--tui'],
   },
+  dsh: {
+    // DeepSeek Harness ships no terminal UI in its default profiles, so a
+    // terminal runs the headless profile, which answers the prompt and exits
+    // (`--` keeps a prompt that starts with a dash). A resume id continues that
+    // Session (`--session-id <id>`). Without a prompt the task is read from the
+    // terminal until end of input.
+    buildArgv: ({ prompt, headless, resume }) => {
+      const session = resume !== undefined && resume !== '' ? ['--session-id', resume] : []
+      return prompt === '' && !headless
+        ? ['dsh', '--profile', 'headless', ...session, '-']
+        : ['dsh', '--profile', 'headless', ...session, '--', prompt]
+    },
+  },
 }
 
 const FENCE = /```json\s*([\s\S]*?)```/g

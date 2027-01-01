@@ -1,6 +1,6 @@
 import { claudeAllowedTools } from '../mcp/agent-config.js'
 import type { McpInjection } from '../mcp/agent-mcp-injection.js'
-import { antigravityLaunch, codexHeadlessFlags, geminiLaunch, OPENCODE_HEADLESS_AGENT, type HeadlessCliLaunch } from './headless-cli.js'
+import { antigravityLaunch, codexHeadlessFlags, dshLaunch, geminiLaunch, OPENCODE_HEADLESS_AGENT, type HeadlessCliLaunch } from './headless-cli.js'
 import { inlineText } from './chat-attachments.js'
 import type { AgentDefinition } from './agent-team.js'
 import type { DeferCleanup } from './launch-cleanup.js'
@@ -131,6 +131,8 @@ export function chatLaunch(agent: string, text: string, options: ChatLaunchOptio
       return geminiLaunch(prompt, defer, mcp, { outputFormat: 'stream-json', resume, model })
     case 'antigravity':
       return antigravityLaunch(prompt, mcp, { outputFormat: 'stream-json', resume, model, effort })
+    case 'dsh':
+      return dshLaunch(prompt, defer, mcp, { outputFormat: 'json', resume, model, effort })
     default:
       throw new Error(`${agent} has no chat mode`)
   }

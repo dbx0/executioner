@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DeferCleanup } from './launch-cleanup.js'
+import { MCP_TOKEN_ENV, MCP_URL_ENV } from '../mcp/bridge-env.js'
 import type { McpInjection } from '../mcp/agent-mcp-injection.js'
 
 /**
@@ -30,6 +31,11 @@ import type { McpInjection } from '../mcp/agent-mcp-injection.js'
  *   settings deny its shell, file writes and web tools, which outranks the
  *   user's own rules. The node's project tools are allowed by name. Verified
  *   against agy 1.5.
+ * - dsh: `--permission-mode read-only` puts every file tool behind a sandbox
+ *   that refuses writes, `--approval-policy never` turns escalation off, and
+ *   a per-launch patch switches off its shells, web tools and sub-agents (see
+ *   {@link DSH_LOCKED_DOWN_PLUGINS}). Reading files stays. Verified against
+ *   dsh 0.4.0-rc.2.
  * - cursor and hermes cannot be fully restricted per launch (see
  *   {@link HEADLESS_CLI_RESTRICTION}), so a node refuses them unless it opts in
  *   with `allow_unrestricted_cli`. Opted in, they still get the tightest flags
@@ -50,6 +56,7 @@ export const HEADLESS_CLI_RESTRICTION: Record<string, 'restricted' | 'opt-in'> =
   codex: 'restricted',
   gemini: 'restricted',
   antigravity: 'restricted',
+  dsh: 'restricted',
   // Headless cursor-agent denies anything that needs approval, but commands a
   // user or project cli.json allow-lists still run, and ask mode may still
   // offer a read-only shell.
@@ -249,6 +256,110 @@ function cursorLaunch(prompt: string, defer: DeferCleanup, mcp: McpInjection | u
 }
 
 /**
+ * The plugins of dsh's `headless` profile that a locked-down run switches off:
+ * its shells, everything web, sub-agents and the skill tool. Reading files
+ * stays, and so do the file writers, which the read-only sandbox refuses.
+ * Plugin ids of dsh 0.4.0-rc.2.
+ */
+export const DSH_LOCKED_DOWN_PLUGINS = [
+  'tool-bash',
+  'tool-pwsh',
+  'tool-web',
+  'web-search-deepseek',
+  'web-deepseek-api',
+  'web-fetch-http',
+  'subagent',
+  'agent-team',
+  'tool-agent-team',
+  'tool-subagent',
+  'tool-subagent-control',
+  'tool-subagent-fork',
+  'subagent-spawn-in-process',
+  'subagent-fork-in-process',
+  'tool-skill',
+] as const
+
+/** The provider of dsh's shipped headless profile: DeepSeek's API on the user's key. */
+const DSH_DEFAULT_PROVIDER = 'deepseek-official'
+
+/** `provider/model`, the way dsh's own config names a model; a bare name is DeepSeek's. */
+export function splitDshModel(model: string): [provider: string, name: string] {
+  const slash = model.indexOf('/')
+  return splitDshPart(slash === -1 ? `${DSH_DEFAULT_PROVIDER}/${model}` : model)
+}
+
+/** The two parts of `provider/model`, each kept to what the patch file can hold as a plain YAML scalar. */
+function splitDshPart(model: string): [provider: string, name: string] {
+  const [provider = '', ...rest] = model.split('/')
+  // A router's model keeps its own slashes, as in `openrouter/anthropic/claude-x`.
+  const name = rest.join('/')
+  if (!/^[\w.-]+$/.test(provider) || !/^[\w.:+/-]+$/.test(name)) throw new Error(`Not a model dsh can be given: ${model}`)
+  return [provider, name]
+}
+
+/** One project tool call may wait on the operator and then run a command; see APPROVAL_WAIT_MS in ChatSession. */
+const DSH_TOOL_TIMEOUT_MS = 300_000
+
+/**
+ * DeepSeek Harness, `dsh`, for one headless launch. `--patch` is a launcher
+ * flag, so it comes before the profile's own. The patch holds no secret: the
+ * project server's row names the variable the token arrives in, and the token
+ * itself stays in the environment (see buildAgentMcpInjection).
+ */
+export function dshLaunch(
+  prompt: string,
+  defer: DeferCleanup,
+  mcp: McpInjection | undefined,
+  options: { outputFormat?: 'text' | 'json'; resume?: string | undefined; model?: string | undefined; effort?: string | undefined } = {},
+): HeadlessCliLaunch {
+  const patch = join(tempDir(defer, 'exe-dsh-'), 'executioner.patch.yml')
+  const lines: string[] = DSH_LOCKED_DOWN_PLUGINS.flatMap((id) => [`- id: ${id}`, '  disabled: true'])
+  if (options.model !== undefined || options.effort !== undefined) {
+    // A patch entry replaces the plugin's whole config, so the model is written out in full: dsh takes the
+    // effort in the model's config, so an effort alone names the shipped default model.
+    const [provider, name] = splitDshModel(options.model ?? 'deepseek-flash')
+    if (options.effort !== undefined && !/^[\w-]+$/.test(options.effort)) throw new Error(`Not an effort dsh can be given: ${options.effort}`)
+    lines.push('- id: agent-default-model', '  config:', `    provider: ${provider}`, `    model: ${name}`)
+    if (options.effort !== undefined) lines.push(`    reasoningEffort: ${options.effort}`)
+  }
+  const url = mcp?.env?.[MCP_URL_ENV]
+  if (url !== undefined) {
+    lines.push(
+      '- insert:',
+      '    - id: executioner-project-mcp',
+      "      name: '@deepseek-ai/dsh-mcp-client'",
+      '      config:',
+      '        serverName: project',
+      '        transport: streamable-http',
+      `        url: ${url}`,
+      '        headers:',
+      `          Authorization: !!js "'Bearer ' + process.env.${MCP_TOKEN_ENV}"`,
+      `        toolCallTimeoutMs: ${DSH_TOOL_TIMEOUT_MS}`,
+    )
+  }
+  writeFileSync(patch, `${lines.join('\n')}\n`)
+  return {
+    ...(mcp?.env === undefined ? {} : { env: mcp.env }),
+    argv: [
+      'dsh',
+      '--profile',
+      'headless',
+      '--patch',
+      patch,
+      ...(options.outputFormat === 'json' ? ['--json'] : []),
+      '--permission-mode',
+      'read-only',
+      '--approval-policy',
+      'never',
+      ...(options.resume === undefined ? [] : ['--session-id', options.resume]),
+      // The prompt is text, even when it starts with a dash.
+      '--',
+      prompt,
+    ],
+  }
+}
+
+/**
  * The argv (and env) for a headless workflow agent node running `agent`, or
  * a {@link HeadlessCliRefused} when the CLI cannot be restricted and the node
  * has not opted in. Not for claude, which the caller wires with its MCP flags.
@@ -263,7 +374,7 @@ export function headlessCliLaunch(
   if (HEADLESS_CLI_RESTRICTION[agent] === 'opt-in' && !options.allowUnrestricted) {
     throw new HeadlessCliRefused(
       `${agent} cannot be limited to read-only tools when it runs headless, so this agent node will not run it. ` +
-        `Pick claude, codex, gemini, antigravity or opencode, or turn on "allow_unrestricted_cli" on the node to accept that ${agent} may run commands.`,
+        `Pick claude, codex, gemini, antigravity, opencode or dsh, or turn on "allow_unrestricted_cli" on the node to accept that ${agent} may run commands.`,
     )
   }
   // hermes takes no project MCP, and an unknown CLI is refused below.
@@ -283,6 +394,8 @@ export function headlessCliLaunch(
       return geminiLaunch(prompt, options.defer, mcp)
     case 'antigravity':
       return antigravityLaunch(prompt, mcp)
+    case 'dsh':
+      return dshLaunch(prompt, options.defer, mcp)
     case 'cursor':
       return cursorLaunch(prompt, options.defer, mcp)
     case 'hermes':

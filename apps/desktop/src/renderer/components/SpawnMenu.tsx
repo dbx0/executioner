@@ -6,6 +6,7 @@ import { AntigravityLogo } from './brand/AntigravityLogo.js'
 import { ClaudeLogo } from './brand/ClaudeLogo.js'
 import { CodexLogo } from './brand/CodexLogo.js'
 import { CursorLogo } from './brand/CursorLogo.js'
+import { DeepSeekLogo } from './brand/DeepSeekLogo.js'
 import { GeminiLogo } from './brand/GeminiLogo.js'
 import { HermesLogo } from './brand/HermesLogo.js'
 import { OpenCodeLogo } from './brand/OpenCodeLogo.js'
@@ -30,6 +31,7 @@ export const ALL_AGENT_ROWS: { id: string; label: string; Icon: (p: { className?
   { id: 'opencode', label: 'OpenCode', Icon: OpenCodeLogo },
   { id: 'gemini', label: 'Gemini', Icon: GeminiLogo },
   { id: 'antigravity', label: 'Antigravity', Icon: AntigravityLogo },
+  { id: 'dsh', label: 'DeepSeek Harness', Icon: DeepSeekLogo },
   { id: 'cursor', label: 'Cursor', Icon: CursorLogo },
   { id: 'hermes', label: 'Hermes', Icon: HermesLogo },
 ]

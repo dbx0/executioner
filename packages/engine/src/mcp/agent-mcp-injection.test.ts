@@ -44,7 +44,7 @@ function readJson(path: string): WorkspaceConfig {
 
 describe('isMcpInjectableAgent', () => {
   it('is true for agents this module can inject, false otherwise', () => {
-    for (const agent of ['opencode', 'codex', 'gemini', 'antigravity', 'cursor']) expect(isMcpInjectableAgent(agent)).toBe(true)
+    for (const agent of ['opencode', 'codex', 'gemini', 'antigravity', 'dsh', 'cursor']) expect(isMcpInjectableAgent(agent)).toBe(true)
     // claude has its own path; hermes has no way to take an MCP server per launch.
     expect(isMcpInjectableAgent('claude')).toBe(false)
     expect(isMcpInjectableAgent('hermes')).toBe(false)
@@ -146,10 +146,22 @@ describe('buildAgentMcpInjection', () => {
     expect(buildAgentMcpInjection('opencode', {})).toBeUndefined()
     expect(buildAgentMcpInjection('claude', { mcp: { port: 1, token: 't' } })).toBeUndefined()
     expect(buildAgentMcpInjection('hermes', { mcp: { port: 1, token: 't' }, cwd })).toBeUndefined()
-    for (const agent of ['codex', 'gemini', 'cursor']) expect(buildAgentMcpInjection(agent, { cwd })).toBeUndefined()
+    for (const agent of ['codex', 'gemini', 'dsh', 'cursor']) expect(buildAgentMcpInjection(agent, { cwd })).toBeUndefined()
     // gemini and cursor have nowhere to put their workspace config without a cwd.
     expect(buildAgentMcpInjection('gemini', { mcp: { port: 1, token: 't' } })).toBeUndefined()
     expect(buildAgentMcpInjection('cursor', { mcp: { port: 1, token: 't' } })).toBeUndefined()
+  })
+})
+
+describe('dsh injection', () => {
+  it('hands the project server over as its address and the token variable its launch patch names, never as a file', () => {
+    const injection = buildAgentMcpInjection('dsh', { mcp: { port: 5123, token: 'tok-abc' } })
+    expect(injection?.env).toEqual({ [MCP_TOKEN_ENV]: 'tok-abc', [MCP_URL_ENV]: 'http://127.0.0.1:5123/mcp' })
+    // dsh takes no flag for a server: the launch writes both into its patch (read in headless-cli.test.ts).
+    expect(injection?.args).toBeUndefined()
+    expect(injection?.tools).toEqual(expect.arrayContaining(['list_targets', 'run_command']))
+    // dsh's MCP client has no tool filter of its own; the server scopes the tools by the token it issued.
+    expect(buildAgentMcpInjection('dsh', { mcp: { port: 5123, token: 'tok-abc', tools: ['list_targets'] } })?.tools).toEqual(['list_targets'])
   })
 })
 

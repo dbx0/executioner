@@ -5,6 +5,7 @@ export const AGENT_LABELS: Record<string, string> = {
   opencode: 'OpenCode',
   gemini: 'Gemini',
   antigravity: 'Antigravity',
+  dsh: 'DeepSeek Harness',
   cursor: 'Cursor',
   hermes: 'Hermes',
 }

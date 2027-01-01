@@ -3,6 +3,7 @@ import { AntigravityLogo } from './AntigravityLogo.js'
 import { ClaudeLogo } from './ClaudeLogo.js'
 import { CodexLogo } from './CodexLogo.js'
 import { CursorLogo } from './CursorLogo.js'
+import { DeepSeekLogo } from './DeepSeekLogo.js'
 import { GeminiLogo } from './GeminiLogo.js'
 import { HermesLogo } from './HermesLogo.js'
 import { OpenCodeLogo } from './OpenCodeLogo.js'
@@ -10,7 +11,7 @@ import { OpenCodeLogo } from './OpenCodeLogo.js'
 /**
  * Picks the brand mark for an agent type. Claude and Claude Team share the
  * Claude mark (same provider); Codex uses the OpenAI mark; OpenCode, Gemini,
- * Antigravity, Cursor, and Hermes each use their own brand mark. Anything else falls back to
+ * Antigravity, DeepSeek Harness, Cursor, and Hermes each use their own brand mark. Anything else falls back to
  * the Claude mark so an agent row always renders a glyph. Marks size (and, where
  * they use `currentColor`, color) via `className`.
  */
@@ -27,10 +28,12 @@ export function AgentIcon({ agent, className }: { agent: string; className?: str
           ? GeminiLogo
           : base === 'antigravity'
             ? AntigravityLogo
-            : base === 'cursor'
-              ? CursorLogo
-              : base === 'hermes'
-                ? HermesLogo
-                : ClaudeLogo
+            : base === 'dsh'
+              ? DeepSeekLogo
+              : base === 'cursor'
+                ? CursorLogo
+                : base === 'hermes'
+                  ? HermesLogo
+                  : ClaudeLogo
   return <Mark {...(className === undefined ? {} : { className })} />
 }

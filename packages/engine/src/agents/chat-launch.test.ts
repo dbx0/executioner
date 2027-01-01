@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { chatLaunch } from './chat-launch.js'
 import { LaunchCleanup } from './launch-cleanup.js'
+import type { McpInjection } from '../mcp/agent-mcp-injection.js'
 
 const cleanup = new LaunchCleanup()
 const { defer } = cleanup
@@ -13,7 +14,7 @@ const PROMPT = '--version'
 const claude = { mcpConfig: '/tmp/mcp.json', briefing: 'brief' }
 
 describe('chatLaunch', () => {
-  it.each(['claude', 'codex', 'opencode'])('never lets %s read the prompt as a flag', (agent) => {
+  it.each(['claude', 'codex', 'opencode', 'dsh'])('never lets %s read the prompt as a flag', (agent) => {
     const { argv } = chatLaunch(agent, PROMPT, { defer, claude })
     expect(argv.slice(-2)).toEqual(['--', PROMPT])
   })
@@ -25,6 +26,7 @@ describe('chatLaunch', () => {
     expect(argv('codex').slice(-3)).toEqual(['--', 'r1', 'go'])
     expect(argv('opencode').join(' ')).toContain('--session r1')
     expect(argv('gemini').join(' ')).toContain('--resume r1')
+    expect(argv('dsh').join(' ')).toContain('--session-id r1')
   })
 
   it('keeps the headless restrictions', () => {
@@ -62,6 +64,17 @@ describe('chatLaunch', () => {
     expect(argv.at(-1)).toBe(`--print=${PROMPT}`)
   })
 
+  it('runs dsh headless and read-only, and hands it the project server as the two variables its patch names', () => {
+    const mcp: McpInjection = { env: { EXECUTIONER_MCP_TOKEN: 'tok-abc', EXECUTIONER_MCP_URL: 'http://127.0.0.1:5123/mcp' }, tools: ['list_targets'] }
+    const { argv, env } = chatLaunch('dsh', PROMPT, { defer, resume: 'session-1', mcp })
+    expect(argv).toEqual(
+      expect.arrayContaining(['--profile', 'headless', '--json', '--permission-mode', 'read-only', '--approval-policy', 'never', '--session-id', 'session-1'])
+    )
+    // The lockdown and the server are both in the patch behind --patch, read in headless-cli.test.ts.
+    expect(existsSync(argv[argv.indexOf('--patch') + 1] ?? '')).toBe(true)
+    expect(env).toEqual(mcp.env)
+  })
+
   it('passes the picked model to each agent', () => {
     for (const agent of ['claude', 'codex', 'opencode', 'gemini', 'antigravity']) {
       const { argv } = chatLaunch(agent, 'go', { defer, claude, model: 'p/m' })
@@ -76,6 +89,9 @@ describe('chatLaunch', () => {
     expect(argv('codex')).toContain('model_reasoning_effort="high"')
     expect(argv('opencode', 'p/m')).toContain('p/m#high')
     expect(argv('opencode').join(' ')).not.toContain('#high')
+    // dsh takes the effort in its patch, under the model it names.
+    const dsh = chatLaunch('dsh', 'go', { defer, claude, model: 'deepseek-v4-pro', effort: 'high' }).argv
+    expect(readFileSync(dsh[dsh.indexOf('--patch') + 1] ?? '', 'utf8')).toContain('    model: deepseek-v4-pro\n    reasoningEffort: high\n')
   })
 
   it('hands each agent attached files the way it can open them', () => {
